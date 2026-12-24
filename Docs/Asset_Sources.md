@@ -104,3 +104,11 @@ Keep the entire D: library external. `.gitignore` additionally excludes local `A
 - Ability placeholders: Strike = sword, Flourish = gold sword, Rend = dagger, Interrupt = hammer, Dash = boot, Defense = shield, Poise = helmet, Rage = double axe. These are readable prototype symbols, not final bespoke ability illustrations. Test gear uses wood/silver/gold swords, armor and boots.
 - Selected Unreal textures: `/Game/UI/Icons/Ravenmore/T_UI_*`. Optional `Icon` properties on AbilityDefinition and GearItemDefinition allow replacement directly in Editor.
 - See [Commerce_UI.md](Commerce_UI.md) for the focused installer, preservation rules, persistent buyback and rendered UI checks. No WoW export or image-reference icon is imported.
+
+## 6. Player Hurt Vocals - Nocturnal_Vanguard / AuraVoice
+
+- Original author recording: [Female Hurt Grunts & Groans](https://opengameart.org/content/female-hurt-grunts-groans), published February 14, 2023. The publisher identifies herself as AuraVoice and offers these past-project SFX under **CC0**. These are nonverbal vocal sound effects, not music.
+- Original OGG SHA-256: `80A9FB09203BB8FEB065BA15197609B118CBE167C9A2264670A31EE22C384ADB` (48 kHz mono, 12.953375 seconds). Source, publisher-page snapshot and CC0 notice stay at `D:/GameAssetLibrary/Licensed/Audio/NocturnalVanguard_FemaleHurt`.
+- `Scripts/SetupPlayerHurtAudio.ps1` trims three existing takes at 0.30, 2.06 and 3.68 seconds into 0.88, 0.70 and 0.50-second mono PCM WAVs. Short edge fades and loudness normalization are editing only; no audio is generated. Requires ffmpeg on PATH. Existing selections are never overwritten.
+- Selected files and hash/provenance manifest: `D:/GameAssetLibrary/Selections/MyBossRush/Audio/PlayerHurt`. `Scripts/InstallPlayerHurtAudio.py` verifies the manifest and imports only these three into `/Game/Audio/Combat/PlayerHurt`. Imports remain ignored by Git and never touch the private WoW reference folder.
+- See [Movement_And_Hit_Feedback.md](Movement_And_Hit_Feedback.md) for the focused, non-destructive HUD wiring and tuning. Audio preference and movement feel still require an in-game listening/playtest pass.

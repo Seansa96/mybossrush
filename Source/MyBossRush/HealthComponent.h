@@ -9,6 +9,8 @@
 class UHealthComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHealthComponentDepletedSignature, UHealthComponent*, HealthComponent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FHealthDamageReceivedSignature, UHealthComponent*, HealthComponent, float, HealthDamage, float, ShieldDamage);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHealthResetSignature, UHealthComponent*, HealthComponent);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class MYBOSSRUSH_API UHealthComponent : public UActorComponent
@@ -32,6 +34,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Health")
 	FHealthComponentDepletedSignature OnHealthComponentDepleted;
+
+	/** Cosmetic notification after damage/death processing; amounts exclude overkill. */
+	UPROPERTY(BlueprintAssignable, Category = "Health") FHealthDamageReceivedSignature OnDamageReceived;
+	UPROPERTY(BlueprintAssignable, Category = "Health") FHealthResetSignature OnHealthReset;
 
 	/** Returns health damage applied after shield absorption. */
 	UFUNCTION(BlueprintCallable, Category = "Health")

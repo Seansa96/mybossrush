@@ -42,6 +42,7 @@ Content/PrivateReference/
 Content/ThirdParty/WoW/
 Content/ThirdParty/FreePacks/
 Content/Audio/Combat/FreePackAudition/
+Content/Audio/Combat/PlayerHurt/
 
 # Generated temp media & raw archives (never push to GitHub)
 __pycache__/

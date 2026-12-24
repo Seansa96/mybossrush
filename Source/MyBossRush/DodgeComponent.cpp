@@ -1,6 +1,7 @@
 #include "DodgeComponent.h"
 #include "AbilityComponent.h"
 #include "HealthComponent.h"
+#include "TestEncounterBoss.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -62,6 +63,7 @@ bool UDodgeComponent::TryDodge()
 
 	Character->GetCharacterMovement()->StopMovementImmediately();
 	Elapsed = 0.f;
+	SlideSide = 0.f;
 	bDodging = true;
 	--CurrentCharges;
 
@@ -164,6 +166,36 @@ float UDodgeComponent::GetRechargeProgress() const
 	return CurrentCharges >= FMath::Max(1, MaxCharges) ? 1.f : FMath::Clamp(RechargeElapsed / FMath::Max(.01f, RechargeTime), 0.f, 1.f);
 }
 
+void UDodgeComponent::MoveDodge(ACharacter* Character, float TravelDistance)
+{
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const float StepDistance = FMath::Clamp(CollisionStepDistance, 1.f, 100.f);
+	// Substeps follow curved boss capsules consistently even on a slow frame. Every move remains swept.
+	const int32 Steps = FMath::CeilToInt(FMath::Clamp(TravelDistance / StepDistance, 1.f, 128.f));
+	const float Step = TravelDistance / Steps;
+	for (int32 Index = 0; Index < Steps && Step > KINDA_SMALL_NUMBER; ++Index)
+	{
+		FHitResult Hit;
+		Movement->SafeMoveUpdatedComponent(Direction * Step, Character->GetActorQuat(), true, Hit);
+		if (!Hit.IsValidBlockingHit()) continue;
+		if (!bSlideAlongBosses || !Cast<ATestEncounterBoss>(Hit.GetActor())) return;
+
+		const FVector Normal = Hit.Normal.GetSafeNormal2D();
+		if (Normal.IsNearlyZero()) return;
+		FVector Tangent = FVector::CrossProduct(FVector::UpVector, Normal);
+		if (SlideSide == 0.f)
+		{
+			// Preserve the input's lateral intent; choose a stable side for an exactly head-on hit.
+			SlideSide = FVector::DotProduct(Direction, Tangent) < 0.f ? -1.f : 1.f;
+		}
+		Tangent *= SlideSide;
+		const float Remaining = Step * (1.f - Hit.Time);
+		FHitResult SlideHit;
+		Movement->SafeMoveUpdatedComponent(Tangent * Remaining, Character->GetActorQuat(), true, SlideHit);
+		if (SlideHit.IsValidBlockingHit()) return;
+	}
+}
+
 void UDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -189,8 +221,7 @@ void UDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	// Integrate an ease-out displacement curve, independent of frame rate.
 	const float A = Previous / ActiveDuration, B = Elapsed / ActiveDuration;
 	const float Fraction = (2.f * B - B * B) - (2.f * A - A * A);
-	FHitResult Hit;
-	Character->AddActorWorldOffset(Direction * ActiveDistance * Fraction, true, &Hit);
+	MoveDodge(Character, ActiveDistance * Fraction);
 	if (!RollMontage)
 	{
 		const FQuat Roll(RollAxis, 2.f * PI * B);

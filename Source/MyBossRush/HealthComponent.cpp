@@ -31,11 +31,14 @@ float UHealthComponent::ApplyDamage(float DamageAmount, bool bShieldPiercing, bo
 	}
 
 	const float HealthBeforeDamage = CurrentHealth;
+	const bool bWasAlive = !bIsDead;
+	float AbsorbedDamage = 0.f;
 	float RemainingDamage = DamageAmount;
 
 	if (!bShieldPiercing && Shield > 0.0f)
 	{
 		const float ShieldDamage = FMath::Min(Shield, RemainingDamage);
+		AbsorbedDamage = ShieldDamage;
 		Shield -= ShieldDamage;
 		RemainingDamage -= ShieldDamage;
 	}
@@ -45,7 +48,12 @@ float UHealthComponent::ApplyDamage(float DamageAmount, bool bShieldPiercing, bo
 		CurrentHealth = FMath::Max(0.0f, CurrentHealth - RemainingDamage);
 	}
 
+	const float HealthDamage = HealthBeforeDamage - CurrentHealth;
 	CheckForDepletion(bCanTriggerDeath);
+	if (bWasAlive && (HealthDamage > 0.f || AbsorbedDamage > 0.f))
+	{
+		OnDamageReceived.Broadcast(this, HealthDamage, AbsorbedDamage);
+	}
 
 	return HealthBeforeDamage - CurrentHealth;
 }
@@ -95,6 +103,7 @@ void UHealthComponent::ResetHealth()
 	Shield = 0.0f;
 	bIsDead = false;
 	ClampValues();
+	OnHealthReset.Broadcast(this);
 }
 
 bool UHealthComponent::IsDead() const

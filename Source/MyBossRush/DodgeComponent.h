@@ -22,6 +22,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge", meta=(ClampMin="0.0", UIMin="0.0", UIMax="1.5")) float InvulnerabilityDuration = .2f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge", meta=(ClampMin="1", UIMin="1", UIMax="6")) int32 MaxCharges = 2;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge", meta=(ClampMin="0.01", UIMin="0.5", UIMax="15.0")) float RechargeTime = 4.f;
+	/** Redirect blocked dodge travel around bosses, without ignoring their collision or sliding through walls. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Collision") bool bSlideAlongBosses = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Collision", meta=(ClampMin="1.0", ClampMax="100.0", UIMin="5.0", UIMax="50.0")) float CollisionStepDistance = 20.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Animation") TObjectPtr<UAnimMontage> RollMontage;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Animation", meta=(ClampMin="0.01", UIMin="0.05", UIMax="1.5")) float AnimationDuration = .35f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Animation", meta=(ClampMin="0.01", UIMin="0.25", UIMax="3.0")) float AnimationPlayRate = 1.f;
@@ -50,11 +53,13 @@ private:
 	float Elapsed = 0.f, RechargeElapsed = 0.f;
 	float ActiveDuration = .35f, ActiveDistance = 400.f, ActiveInvulnerabilityStart = 0.f, ActiveInvulnerabilityDuration = .2f;
 	FVector Direction = FVector::ForwardVector;
+	float SlideSide = 0.f;
 	FRotator MeshRotation = FRotator::ZeroRotator;
 	FVector MeshLocation = FVector::ZeroVector;
 	FVector RollAxis = FVector::RightVector;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ActiveRollAudio;
 	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> ActiveRollEffect;
 	void StopRollPresentation();
+	void MoveDodge(class ACharacter* Character, float TravelDistance);
 	void FinishDodge(bool bImmediateStop = false);
 };

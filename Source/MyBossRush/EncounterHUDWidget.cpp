@@ -17,6 +17,9 @@
 #include "TestEncounterBoss.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/ProgressBar.h"
@@ -71,6 +74,92 @@ void UEncounterHUDWidget::SetObservedActors(APawn* InPlayer, ATestEncounterBoss*
 {
 	ObservedPlayer = InPlayer;
 	ObservedBoss = InBoss;
+	BindPlayerHealth();
+}
+
+void UEncounterHUDWidget::NativeDestruct()
+{
+	if (FeedbackHealth.IsValid())
+	{
+		FeedbackHealth->OnDamageReceived.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
+		FeedbackHealth->OnHealthReset.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerHealthReset);
+	}
+	FeedbackHealth.Reset();
+	ClearDamageFeedback();
+	Super::NativeDestruct();
+}
+
+void UEncounterHUDWidget::BindPlayerHealth()
+{
+	APawn* Player = GetObservedPlayer();
+	UHealthComponent* Health = Player ? Player->FindComponentByClass<UHealthComponent>() : nullptr;
+	if (FeedbackHealth.Get() == Health && !FeedbackHealth.IsStale()) return;
+	if (FeedbackHealth.IsValid())
+	{
+		FeedbackHealth->OnDamageReceived.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
+		FeedbackHealth->OnHealthReset.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerHealthReset);
+	}
+	ClearDamageFeedback();
+	FeedbackHealth = Health;
+	if (Health)
+	{
+		Health->OnDamageReceived.AddUniqueDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
+		Health->OnHealthReset.AddUniqueDynamic(this, &UEncounterHUDWidget::HandlePlayerHealthReset);
+	}
+}
+
+float UEncounterHUDWidget::GetDamageFeedbackAlpha() const
+{
+	return bEnableDamageFeedback && GetWorld() ? FMath::Clamp(
+		static_cast<float>((DamageFeedbackEndTime - GetWorld()->GetTimeSeconds()) / FMath::Max(.01f, DamageFeedbackDuration)), 0.f, 1.f) : 0.f;
+}
+
+void UEncounterHUDWidget::ClearDamageFeedback()
+{
+	DamageFeedbackEndTime = -1.0;
+	NextHurtSoundTime = 0.0;
+	LastHurtSound = nullptr;
+	if (IsValid(ActiveHurtAudio)) ActiveHurtAudio->Stop();
+	ActiveHurtAudio = nullptr;
+	if (DamageFeedbackBorder) DamageFeedbackBorder->SetRenderOpacity(0.f);
+	if (PlayerHealthBar && bHasRestingHealthBarColor) PlayerHealthBar->SetFillColorAndOpacity(RestingHealthBarColor);
+	bHasRestingHealthBarColor = false;
+	if (PlayerHealthText && bHasRestingHealthTextColor) PlayerHealthText->SetColorAndOpacity(RestingHealthTextColor);
+	bHasRestingHealthTextColor = false;
+}
+
+void UEncounterHUDWidget::HandlePlayerHealthReset(UHealthComponent* Health)
+{
+	if (Health == FeedbackHealth.Get()) ClearDamageFeedback();
+}
+
+void UEncounterHUDWidget::HandlePlayerDamage(UHealthComponent* Health, float HealthDamage, float ShieldDamage)
+{
+	if (Health != FeedbackHealth.Get() || !GetWorld() || (HealthDamage <= 0.f && ShieldDamage <= 0.f)) return;
+	bLastHitAbsorbed = HealthDamage <= 0.f;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (PlayerHealthBar && GetDamageFeedbackAlpha() <= 0.f)
+	{
+		if (bApplyStyleColorsOnConstruct) RestingHealthBarColor = PlayerHealthColor;
+		else if (!bHasRestingHealthBarColor) RestingHealthBarColor = PlayerHealthBar->GetFillColorAndOpacity();
+		bHasRestingHealthBarColor = true;
+	}
+	DamageFeedbackEndTime = Now + FMath::Max(.01f, DamageFeedbackDuration);
+	if (PlayerHealthText && !bHasRestingHealthTextColor)
+	{
+		RestingHealthTextColor = PlayerHealthText->GetColorAndOpacity();
+		bHasRestingHealthTextColor = true;
+	}
+	// Absorbed hits still pulse the HUD, but do not produce a pain grunt.
+	if (HealthDamage <= 0.f || PlayerHurtVolume <= 0.f || Now < NextHurtSoundTime) return;
+	TArray<USoundBase*> Candidates;
+	for (USoundBase* Sound : PlayerHurtSounds) if (IsValid(Sound)) Candidates.AddUnique(Sound);
+	if (Candidates.Num() > 1) Candidates.Remove(LastHurtSound.Get());
+	if (Candidates.IsEmpty()) return;
+	LastHurtSound = Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	NextHurtSoundTime = Now + FMath::Max(0.f, PlayerHurtMinimumInterval);
+	if (IsValid(ActiveHurtAudio)) ActiveHurtAudio->Stop();
+	ActiveHurtAudio = UGameplayStatics::SpawnSound2D(this, LastHurtSound, FMath::Clamp(PlayerHurtVolume, 0.f, 2.f));
 }
 
 void UEncounterHUDWidget::ApplyStyleColors()
@@ -765,6 +854,28 @@ void UEncounterHUDWidget::RefreshStatusContainer(UHorizontalBox* Container, bool
 
 void UEncounterHUDWidget::RefreshHUD()
 {
+	BindPlayerHealth();
+	const float HitAlpha = GetDamageFeedbackAlpha();
+	const FLinearColor HitColor = bLastHitAbsorbed ? ShieldHitFeedbackColor : DamageFeedbackColor;
+	if (PlayerHealthBar && bHasRestingHealthBarColor)
+	{
+		if (bApplyStyleColorsOnConstruct) RestingHealthBarColor = PlayerHealthColor;
+		PlayerHealthBar->SetFillColorAndOpacity(FMath::Lerp(RestingHealthBarColor, HitColor,
+			HitAlpha * FMath::Clamp(DamageFeedbackStrength, 0.f, 1.f)));
+		if (HitAlpha <= 0.f) bHasRestingHealthBarColor = false;
+	}
+	if (DamageFeedbackBorder)
+	{
+		DamageFeedbackBorder->SetBrushColor(HitColor);
+		DamageFeedbackBorder->SetRenderOpacity(HitAlpha * FMath::Clamp(DamageFeedbackStrength, 0.f, 1.f));
+		DamageFeedbackBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	if (PlayerHealthText && bHasRestingHealthTextColor)
+	{
+		PlayerHealthText->SetColorAndOpacity(HitAlpha > 0.f ? FSlateColor(FMath::Lerp(
+			RestingHealthTextColor.GetSpecifiedColor(), HitColor, HitAlpha * FMath::Clamp(DamageFeedbackStrength, 0.f, 1.f))) : RestingHealthTextColor);
+		if (HitAlpha <= 0.f) bHasRestingHealthTextColor = false;
+	}
 	const bool bHasBoss = IsBossVisible();
 	const ESlateVisibility BossVisibility = bHasBoss ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 

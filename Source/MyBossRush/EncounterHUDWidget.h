@@ -16,6 +16,9 @@ class UProgressBar;
 class UTextBlock;
 class UImage;
 class UTexture2D;
+class UHealthComponent;
+class USoundBase;
+class UAudioComponent;
 
 USTRUCT(BlueprintType)
 struct FActionBarSlotView
@@ -74,6 +77,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void SetObservedActors(APawn* InPlayer, ATestEncounterBoss* InBoss);
+
+	UFUNCTION(BlueprintPure, Category="HUD|Hit Feedback") float GetDamageFeedbackAlpha() const;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback") bool bEnableDamageFeedback = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback", meta=(ClampMin="0.01", UIMin="0.1", UIMax="1.0")) float DamageFeedbackDuration = .35f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0")) float DamageFeedbackStrength = .65f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback") FLinearColor DamageFeedbackColor = FLinearColor(1.f, .12f, .08f, 1.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback") FLinearColor ShieldHitFeedbackColor = FLinearColor(.2f, .7f, 1.f, 1.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback|Audio") TArray<TObjectPtr<USoundBase>> PlayerHurtSounds;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback|Audio", meta=(ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.0")) float PlayerHurtVolume = .35f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback|Audio", meta=(ClampMin="0.0", UIMin="0.0", UIMax="2.0")) float PlayerHurtMinimumInterval = .5f;
+	/** Optional UMG border: use a transparent, hit-test-invisible brush around the player frame. */
+	UPROPERTY(BlueprintReadOnly, Category="HUD|Widgets", meta=(BindWidgetOptional)) TObjectPtr<UBorder> DamageFeedbackBorder;
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Boss")
 	bool IsBossVisible() const;
@@ -344,6 +359,7 @@ public:
 protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
@@ -363,6 +379,20 @@ private:
 	};
 
 	void ApplyStyleColors();
+	void BindPlayerHealth();
+	void ClearDamageFeedback();
+	UFUNCTION() void HandlePlayerDamage(UHealthComponent* Health, float HealthDamage, float ShieldDamage);
+	UFUNCTION() void HandlePlayerHealthReset(UHealthComponent* Health);
+	TWeakObjectPtr<UHealthComponent> FeedbackHealth;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ActiveHurtAudio;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> LastHurtSound;
+	double DamageFeedbackEndTime = -1.0;
+	double NextHurtSoundTime = 0.0;
+	bool bLastHitAbsorbed = false;
+	FLinearColor RestingHealthBarColor = FLinearColor::White;
+	bool bHasRestingHealthBarColor = false;
+	FSlateColor RestingHealthTextColor;
+	bool bHasRestingHealthTextColor = false;
 	void RefreshActionBar();
 	void RefreshStatusContainer(UHorizontalBox* Container, bool bVisible, const TArray<FActiveStatusView>& Views, TArray<FStatusBadgeWidgets>& Cache);
 	const AMyBossRushGameMode* GetEncounterGameMode() const;
