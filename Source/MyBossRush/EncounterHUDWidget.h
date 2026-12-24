@@ -14,6 +14,8 @@ class UBorder;
 class UHorizontalBox;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UTexture2D;
 
 USTRUCT(BlueprintType)
 struct FActionBarSlotView
@@ -28,6 +30,7 @@ struct FActionBarSlotView
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|ActionBar")
 	FText AbilityName;
+	UPROPERTY(BlueprintReadOnly, Category="HUD|ActionBar") TObjectPtr<UTexture2D> Icon;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|ActionBar")
 	bool bHasAbility = false;
@@ -194,6 +197,7 @@ public:
 	// Editor & future Player UI Edit Mode customization knobs
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Customization")
 	bool bShowActionBar = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Style|ActionBar", meta=(ClampMin="40", UIMin="48", UIMax="96")) float ActionBarSlotSize = 64.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Customization")
 	bool bShowPlayerBuffs = true;
@@ -347,6 +351,8 @@ private:
 	{
 		TObjectPtr<UBorder> Frame = nullptr;
 		TObjectPtr<UTextBlock> Label = nullptr;
+		TObjectPtr<UTextBlock> Hotkey = nullptr;
+		TObjectPtr<UImage> Icon = nullptr;
 	};
 
 	struct FStatusBadgeWidgets

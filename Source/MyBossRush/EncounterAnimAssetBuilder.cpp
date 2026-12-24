@@ -20,6 +20,7 @@
 #include "ShadowLaserEyeActor.h"
 #include "TestEncounterBoss.h"
 #include "VendorMenuWidget.h"
+#include "MenuEntryWidget.h"
 #include "Sound/SoundBase.h"
 #include "AnimGraphNode_LayeredBoneBlend.h"
 #include "AnimGraphNode_LinkedAnimGraph.h"
@@ -49,6 +50,11 @@
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/VerticalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/SizeBox.h"
+#include "Components/WidgetSwitcher.h"
+#include "Components/Image.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -63,6 +69,19 @@
 
 namespace
 {
+UWidgetBlueprint* LoadOrCreateWidgetBlueprint(const FString& PackagePath, const FString& AssetName, UClass* ParentClass, bool& bOutCreated)
+{
+	bOutCreated = false;
+	const FString FullPkg = PackagePath / AssetName;
+	const FString ObjectPath = FullPkg + TEXT(".") + AssetName;
+	if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet)) return Existing;
+	UPackage* Package = CreatePackage(*FullPkg); Package->FullyLoad();
+	UWidgetBlueprint* Result = Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(ParentClass, Package, FName(*AssetName),
+		BPTYPE_Normal, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass(), FName(TEXT("EncounterAssetBuilder"))));
+	if (Result) { FAssetRegistryModule::AssetCreated(Result); bOutCreated = true; }
+	return Result;
+}
+
 bool SaveAssetPackage(UObject* Asset)
 {
 	if (!Asset) return false;
@@ -412,6 +431,131 @@ bool UEncounterAnimAssetBuilder::BuildEncounterAnimationAssets()
 #endif
 }
 
+bool UEncounterAnimAssetBuilder::BuildCommerceUIAssets()
+{
+#if WITH_EDITOR
+	TArray<UWidgetBlueprint*> Assets;
+	auto Finish = [](UWidgetBlueprint* BP)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+		FKismetEditorUtilities::CompileBlueprint(BP);
+		return SaveAssetPackage(BP);
+	};
+	bool bCreated = false;
+	UWidgetBlueprint* EntryBP = LoadOrCreateWidgetBlueprint(TEXT("/Game/UI"), TEXT("WBP_MenuEntry"), UMenuEntryWidget::StaticClass(), bCreated);
+	if (!EntryBP || !EntryBP->WidgetTree) return false;
+	if (!EntryBP->WidgetTree->RootWidget)
+	{
+		UWidgetTree* Tree = EntryBP->WidgetTree;
+		USizeBox* Size = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("EntrySize")); Size->bIsVariable = true;
+		Size->SetWidthOverride(280.f); Size->SetHeightOverride(78.f); Tree->RootWidget = Size;
+		UButton* Button = Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ActionButton")); Button->bIsVariable = true; Size->AddChild(Button);
+		UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass()); Button->AddChild(Row);
+		USizeBox* IconSizer = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("IconSizer")); IconSizer->bIsVariable = true;
+		IconSizer->SetWidthOverride(52.f); IconSizer->SetHeightOverride(52.f);
+		UImage* Icon = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("IconImage")); Icon->bIsVariable = true;
+		UBorder* IconFrame = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("IconFrame")); IconFrame->bIsVariable = true;
+		IconFrame->SetPadding(FMargin(2.f)); IconFrame->AddChild(Icon); IconSizer->AddChild(IconFrame);
+		Row->AddChildToHorizontalBox(IconSizer)->SetVerticalAlignment(VAlign_Center);
+		UVerticalBox* Text = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TextContainer")); Text->bIsVariable = true;
+		UHorizontalBoxSlot* TextSlot = Row->AddChildToHorizontalBox(Text);
+		TextSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f)); TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); TextSlot->SetVerticalAlignment(VAlign_Center);
+		for (const TCHAR* Name : {TEXT("NameText"), TEXT("PriceText")})
+		{
+			UTextBlock* Label = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(Name)); Label->bIsVariable = true;
+			Label->SetAutoWrapText(true); FSlateFontInfo Font = Label->GetFont(); Font.Size = FString(Name) == TEXT("NameText") ? 13 : 11; Label->SetFont(Font);
+			Text->AddChildToVerticalBox(Label);
+		}
+		if (!Finish(EntryBP)) return false;
+	}
+	auto Place = [](UCanvasPanel* Canvas, UWidget* Widget, FVector2D Position, FVector2D Size)
+	{
+		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget); Slot->SetPosition(Position); Slot->SetSize(Size); Widget->bIsVariable = true;
+	};
+	auto Label = [&](UCanvasPanel* Canvas, const TCHAR* Name, const TCHAR* Value, FVector2D Position, FVector2D Size, int32 FontSize = 13)
+	{
+		UWidgetTree* Tree = Canvas->GetTypedOuter<UWidgetTree>();
+		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(Name)); Text->SetText(FText::FromString(Value));
+		FSlateFontInfo Font = Text->GetFont(); Font.Size = FontSize; Text->SetFont(Font); Text->SetAutoWrapText(true);
+		Text->SetColorAndOpacity(FSlateColor(FLinearColor(.92f, .92f, .87f)));
+		Place(Canvas, Text, Position, Size); return Text;
+	};
+	auto Button = [&](UCanvasPanel* Canvas, const TCHAR* Name, const TCHAR* Value, FVector2D Position, FVector2D Size)
+	{
+		UWidgetTree* Tree = Canvas->GetTypedOuter<UWidgetTree>(); UButton* Result = Tree->ConstructWidget<UButton>(UButton::StaticClass(), FName(Name));
+		Result->SetBackgroundColor(FLinearColor(.18f, .20f, .20f));
+		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass()); Text->SetText(FText::FromString(Value));
+		FSlateFontInfo Font = Text->GetFont(); Font.Size = 13; Text->SetFont(Font); Result->AddChild(Text);
+		Place(Canvas, Result, Position, Size); return Result;
+	};
+	auto Menu = [&](const TCHAR* Name, UClass* Parent, FVector2D Size) -> UCanvasPanel*
+	{
+		bool bNew = false; UWidgetBlueprint* BP = LoadOrCreateWidgetBlueprint(TEXT("/Game/UI"), Name, Parent, bNew);
+		if (!BP || !BP->WidgetTree) return nullptr; Assets.Add(BP);
+		if (BP->WidgetTree->RootWidget) return nullptr;
+		UWidgetTree* Tree = BP->WidgetTree;
+		UCanvasPanel* Root = Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas")); Tree->RootWidget = Root;
+		UScaleBox* Scale = Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass());
+		Scale->SetStretch(EStretch::ScaleToFit); Scale->SetStretchDirection(EStretchDirection::DownOnly);
+		UCanvasPanelSlot* ScaleSlot = Root->AddChildToCanvas(Scale); ScaleSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); ScaleSlot->SetOffsets(FMargin(24.f));
+		USizeBox* Box = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass()); Box->SetWidthOverride(Size.X); Box->SetHeightOverride(Size.Y); Scale->AddChild(Box);
+		UCanvasPanel* Canvas = Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("WindowCanvas")); Box->AddChild(Canvas);
+		UBorder* Background = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PanelBackground")); Background->SetBrushColor(FLinearColor(.035f, .04f, .045f, .98f)); Place(Canvas, Background, FVector2D::ZeroVector, Size);
+		UBorder* TitleBand = Tree->ConstructWidget<UBorder>(UBorder::StaticClass()); TitleBand->SetBrushColor(FLinearColor(.10f, .115f, .11f)); Place(Canvas, TitleBand, FVector2D::ZeroVector, FVector2D(Size.X, 60.f));
+		UButton* Close = Button(Canvas, TEXT("CloseButton"), TEXT("X"), FVector2D(Size.X - 48.f, 14.f), FVector2D(32.f, 32.f));
+		Close->SetToolTipText(FText::FromString(TEXT("Close")));
+		CastChecked<UCanvasPanelSlot>(Close->Slot)->SetZOrder(100);
+		return Canvas;
+	};
+	if (UCanvasPanel* Canvas = Menu(TEXT("WBP_VendorMenu_Grid"), UVendorMenuWidget::StaticClass(), FVector2D(1060.f, 650.f)))
+	{
+		UWidgetTree* Tree = Canvas->GetTypedOuter<UWidgetTree>();
+		Label(Canvas, TEXT("VendorTitleText"), TEXT("Quartermaster"), FVector2D(24.f, 17.f), FVector2D(600.f, 30.f), 20);
+		Label(Canvas, TEXT("GoodsHeader"), TEXT("Goods & Abilities"), FVector2D(24.f, 78.f), FVector2D(600.f, 22.f));
+		Label(Canvas, TEXT("SellHeader"), TEXT("Sell Items"), FVector2D(688.f, 78.f), FVector2D(300.f, 22.f));
+		UWidgetSwitcher* Switcher = Tree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("OffersSwitcher")); Place(Canvas, Switcher, FVector2D(24.f, 106.f), FVector2D(620.f, 434.f));
+		for (const TCHAR* Name : {TEXT("MerchantGrid"), TEXT("BuybackGrid")})
+		{
+			UScrollBox* Scroll = Tree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass()); Switcher->AddChild(Scroll);
+			UUniformGridPanel* Grid = Tree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), FName(Name)); Grid->bIsVariable = true; Scroll->AddChild(Grid);
+		}
+		UUniformGridPanel* Bag = Tree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), TEXT("SellInventoryGrid")); Place(Canvas, Bag, FVector2D(688.f, 106.f), FVector2D(330.f, 420.f));
+		Label(Canvas, TEXT("StatusText"), TEXT(""), FVector2D(24.f, 552.f), FVector2D(990.f, 30.f), 12);
+		Button(Canvas, TEXT("MerchantTabButton"), TEXT("Merchant"), FVector2D(24.f, 592.f), FVector2D(132.f, 36.f));
+		Button(Canvas, TEXT("BuybackTabButton"), TEXT("Buyback"), FVector2D(168.f, 592.f), FVector2D(132.f, 36.f));
+		UTextBlock* Gold = Label(Canvas, TEXT("GoldText"), TEXT("0g"), FVector2D(818.f, 598.f), FVector2D(200.f, 24.f), 16); Gold->SetJustification(ETextJustify::Right); Gold->SetColorAndOpacity(FSlateColor(FLinearColor(.9f, .75f, .35f)));
+		if (!Finish(Assets.Last())) return false;
+	}
+	if (UCanvasPanel* Canvas = Menu(TEXT("WBP_InventoryMenu_Icons"), UInventoryMenuWidget::StaticClass(), FVector2D(900.f, 650.f)))
+	{
+		UWidgetTree* Tree = Canvas->GetTypedOuter<UWidgetTree>();
+		Label(Canvas, TEXT("TitleText"), TEXT("Inventory & Equipment"), FVector2D(24.f, 17.f), FVector2D(550.f, 30.f), 20);
+		Label(Canvas, TEXT("GoldText"), TEXT("0g"), FVector2D(650.f, 22.f), FVector2D(170.f, 24.f), 15)->SetJustification(ETextJustify::Right);
+		Label(Canvas, TEXT("StatsText"), TEXT(""), FVector2D(24.f, 76.f), FVector2D(850.f, 36.f), 12);
+		UVerticalBox* Equipment = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("EquippedSlotsBox")); Place(Canvas, Equipment, FVector2D(24.f, 125.f), FVector2D(300.f, 360.f));
+		UUniformGridPanel* Bag = Tree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), TEXT("InventoryGrid")); Place(Canvas, Bag, FVector2D(376.f, 125.f), FVector2D(456.f, 350.f));
+		Label(Canvas, TEXT("SelectedItemNameText"), TEXT(""), FVector2D(24.f, 500.f), FVector2D(850.f, 28.f), 16);
+		Button(Canvas, TEXT("EquipButton"), TEXT("Equip"), FVector2D(24.f, 548.f), FVector2D(100.f, 36.f));
+		Button(Canvas, TEXT("SellButton"), TEXT("Sell"), FVector2D(136.f, 548.f), FVector2D(100.f, 36.f));
+		Button(Canvas, TEXT("DeleteButton"), TEXT("Delete"), FVector2D(248.f, 548.f), FVector2D(100.f, 36.f));
+		Label(Canvas, TEXT("StatusText"), TEXT(""), FVector2D(24.f, 600.f), FVector2D(850.f, 28.f), 12);
+		if (!Finish(Assets.Last())) return false;
+	}
+	if (UCanvasPanel* Canvas = Menu(TEXT("WBP_AbilityTree_Icons"), UAbilityTreeWidget::StaticClass(), FVector2D(900.f, 650.f)))
+	{
+		UWidgetTree* Tree = Canvas->GetTypedOuter<UWidgetTree>();
+		Label(Canvas, TEXT("HeaderText"), TEXT("Adventurer Abilities"), FVector2D(24.f, 17.f), FVector2D(800.f, 30.f), 20);
+		UHorizontalBox* Bar = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ActionSlotBarBox")); Place(Canvas, Bar, FVector2D(24.f, 80.f), FVector2D(852.f, 64.f));
+		UScrollBox* Abilities = Tree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("AbilityNodesBox")); Place(Canvas, Abilities, FVector2D(24.f, 162.f), FVector2D(852.f, 420.f));
+		Label(Canvas, TEXT("StatusText"), TEXT(""), FVector2D(24.f, 602.f), FVector2D(852.f, 28.f), 12);
+		if (!Finish(Assets.Last())) return false;
+	}
+	return EntryBP->GeneratedClass && Assets.Num() == 3 && !Assets.ContainsByPredicate([](UWidgetBlueprint* BP) { return !BP || !BP->GeneratedClass; });
+#else
+	return false;
+#endif
+}
+
 bool UEncounterAnimAssetBuilder::BuildEncounterBlueprintAndUIAssets()
 {
 #if WITH_EDITOR
@@ -440,33 +584,6 @@ bool UEncounterAnimAssetBuilder::BuildEncounterBlueprintAndUIAssets()
 			bOutCreated = true;
 		}
 		return NewBP;
-	};
-
-	auto LoadOrCreateWidgetBlueprint = [](const FString& PackagePath, const FString& AssetName, UClass* ParentClass, bool& bOutCreated) -> UWidgetBlueprint*
-	{
-		bOutCreated = false;
-		const FString FullPkg = PackagePath / AssetName;
-		const FString ObjectPath = FullPkg + TEXT(".") + AssetName;
-		if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
-		{
-			return Existing;
-		}
-		UPackage* Package = CreatePackage(*FullPkg);
-		Package->FullyLoad();
-		UWidgetBlueprint* NewWBP = Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(
-			ParentClass,
-			Package,
-			FName(*AssetName),
-			BPTYPE_Normal,
-			UWidgetBlueprint::StaticClass(),
-			UWidgetBlueprintGeneratedClass::StaticClass(),
-			FName(TEXT("EncounterAssetBuilder"))));
-		if (NewWBP)
-		{
-			FAssetRegistryModule::AssetCreated(NewWBP);
-			bOutCreated = true;
-		}
-		return NewWBP;
 	};
 
 	// 1. Build /Game/UI/WBP_EncounterHUD

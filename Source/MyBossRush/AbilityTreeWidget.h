@@ -12,6 +12,7 @@ class UHorizontalBox;
 class UMenuActionProxy;
 class UScrollBox;
 class UTextBlock;
+class UMenuEntryWidget;
 
 UCLASS(Blueprintable)
 class MYBOSSRUSH_API UAbilityTreeWidget : public UUserWidget
@@ -24,6 +25,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "UI|AbilityTree")
 	void RefreshAbilityTree();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|AbilityTree|Style") TSubclassOf<UMenuEntryWidget> EntryWidgetClass;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|AbilityTree|Style", meta=(ClampMin="200", UIMin="300", UIMax="900")) float AbilityRowWidth = 840.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|AbilityTree|Style", meta=(ClampMin="40", UIMin="48", UIMax="120")) FVector2D ActionSlotSize = FVector2D(96.f, 60.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|AbilityTree|Style", meta=(ClampMin="16", UIMin="24", UIMax="80")) float ActionSlotIconSize = 40.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "UI|AbilityTree", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> HeaderText;

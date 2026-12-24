@@ -5,6 +5,7 @@
 #include "AbilityDefinition.h"
 #include "AdventurerCharacter.h"
 #include "MenuActionProxy.h"
+#include "MenuEntryWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
@@ -49,10 +50,7 @@ void UAbilityTreeWidget::RefreshAbilityTree()
 	}
 	if (StatusText)
 	{
-		const FString Hint = LastStatusMessage.IsEmpty()
-			? FString::Printf(TEXT("Selected Action Bar Slot [%d]. Click any UNLOCKED ability below to assign it."), SelectedActionSlot + 1)
-			: LastStatusMessage;
-		StatusText->SetText(FText::FromString(Hint));
+		StatusText->SetText(FText::FromString(LastStatusMessage));
 	}
 
 	if (ActionSlotBarBox)
@@ -61,24 +59,17 @@ void UAbilityTreeWidget::RefreshAbilityTree()
 		for (int32 SlotIdx = 0; SlotIdx < UAbilityComponent::DefaultActionBarSize; ++SlotIdx)
 		{
 			UAbilityDefinition* Assigned = Abilities->GetAbilityInSlot(SlotIdx);
-			UButton* SlotBtn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-			const FString Name = Assigned ? Assigned->DisplayName.ToString() : TEXT("Empty");
-			Label->SetText(FText::FromString(FString::Printf(TEXT("[%d] %s"), SlotIdx + 1, *Name)));
-			FSlateFontInfo Font = Label->GetFont();
-			Font.Size = 10;
-			Label->SetFont(Font);
-			SlotBtn->AddChild(Label);
-			SlotBtn->SetBackgroundColor(SlotIdx == SelectedActionSlot
-				? FLinearColor(0.85f, 0.65f, 0.15f, 1.0f)
-				: FLinearColor(0.16f, 0.20f, 0.28f, 1.0f));
+			UMenuEntryWidget* SlotBtn = WidgetTree->ConstructWidget<UMenuEntryWidget>(EntryWidgetClass ? EntryWidgetClass.Get() : UMenuEntryWidget::StaticClass());
+			SlotBtn->RowWidth = ActionSlotSize.X; SlotBtn->RowHeight = ActionSlotSize.Y; SlotBtn->IconSize = ActionSlotIconSize; SlotBtn->ContentPadding = 5.f;
+			SlotBtn->Configure(FText::AsNumber(SlotIdx + 1), FText::GetEmpty(), Assigned ? Assigned->Icon.Get() : nullptr,
+				UMenuEntryWidget::AbilityTooltip(Assigned), false, SlotIdx == SelectedActionSlot);
 
 			UMenuActionProxy* Proxy = NewObject<UMenuActionProxy>(this);
 			Proxy->ActionTag = TEXT("SelectActionSlot");
 			Proxy->Index = SlotIdx;
 			Proxy->OnTriggered.BindUObject(this, &UAbilityTreeWidget::HandleProxyAction);
 			ActionProxies.Add(Proxy);
-			SlotBtn->OnClicked.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
+			SlotBtn->OnActivated.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
 
 			if (UHorizontalBoxSlot* HSlot = ActionSlotBarBox->AddChildToHorizontalBox(SlotBtn))
 			{
@@ -97,40 +88,20 @@ void UAbilityTreeWidget::RefreshAbilityTree()
 
 			const bool bUnlocked = Abilities->IsAbilityKnown(Ability);
 			const int32 AssignedSlot = Abilities->FindSlotForAbility(Ability);
-			const FString TierLabel = Ability->bIsStartingAbility
-				? TEXT("STARTING")
-				: FString::Printf(TEXT("TIER %d"), Ability->ProgressionTier);
 			const FString SlotLabel = AssignedSlot != INDEX_NONE
-				? FString::Printf(TEXT("  [Bar Slot %d]"), AssignedSlot + 1)
-				: (bUnlocked ? TEXT("  [Unlocked - Click to Assign]") : FString::Printf(TEXT("  [LOCKED - %s]"), *Ability->UnlockSourceLabel.ToString()));
-			const FString MetaLine = FString::Printf(TEXT("Mana: %.0f  |  Cooldown: %.0fs  |  %s"),
-				Ability->ManaCost,
-				Ability->Cooldown,
-				Ability->bTriggersGlobalCooldown ? TEXT("GCD") : TEXT("Off-GCD"));
-
-			UButton* NodeBtn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-			Label->SetText(FText::FromString(FString::Printf(TEXT("%s  —  %s%s\n%s\n%s"),
-				*TierLabel,
-				*Ability->DisplayName.ToString(),
-				*SlotLabel,
-				*MetaLine,
-				*Ability->Description.ToString())));
-			FSlateFontInfo Font = Label->GetFont();
-			Font.Size = 11;
-			Label->SetFont(Font);
-			NodeBtn->AddChild(Label);
-			NodeBtn->SetIsEnabled(bUnlocked);
-			NodeBtn->SetBackgroundColor(bUnlocked
-				? FLinearColor(0.14f, 0.30f, 0.22f, 1.0f)
-				: FLinearColor(0.16f, 0.16f, 0.18f, 0.85f));
+				? FString::Printf(TEXT("Action slot %d"), AssignedSlot + 1)
+				: (bUnlocked ? TEXT("Unlocked") : TEXT("Locked"));
+			UMenuEntryWidget* NodeBtn = WidgetTree->ConstructWidget<UMenuEntryWidget>(EntryWidgetClass ? EntryWidgetClass.Get() : UMenuEntryWidget::StaticClass());
+			NodeBtn->RowWidth = AbilityRowWidth;
+			NodeBtn->Configure(Ability->DisplayName, FText::FromString(SlotLabel), Ability->Icon, UMenuEntryWidget::AbilityTooltip(Ability));
+			if (!bUnlocked) NodeBtn->SetRenderOpacity(.6f);
 
 			UMenuActionProxy* Proxy = NewObject<UMenuActionProxy>(this);
 			Proxy->ActionTag = TEXT("AssignAbility");
 			Proxy->Index = i;
 			Proxy->OnTriggered.BindUObject(this, &UAbilityTreeWidget::HandleProxyAction);
 			ActionProxies.Add(Proxy);
-			NodeBtn->OnClicked.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
+			NodeBtn->OnActivated.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
 
 			AbilityNodesBox->AddChild(NodeBtn);
 		}
@@ -158,7 +129,7 @@ void UAbilityTreeWidget::HandleProxyAction(FName ActionTag, int32 Index)
 		}
 		else
 		{
-			LastStatusMessage = TEXT("Unlock this ability first (Vendor or Boss kill)");
+			LastStatusMessage = TEXT("Ability is locked");
 		}
 	}
 	RefreshAbilityTree();

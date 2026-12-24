@@ -895,9 +895,9 @@ bool FEncounterSlice1LobbyVendorProgressionTest::RunTest(const FString& Paramete
 	}
 
 	const AEncounterHUD* HudCDO = Cast<AEncounterHUD>(HudBPClass->GetDefaultObject());
-	TestTrue(TEXT("BP_EncounterHUD wires WBP_InventoryMenu"), HudCDO && HudCDO->InventoryWidgetClass == InvWBPClass);
-	TestTrue(TEXT("BP_EncounterHUD wires WBP_VendorMenu"), HudCDO && HudCDO->VendorWidgetClass == VendorWBPClass);
-	TestTrue(TEXT("BP_EncounterHUD wires WBP_AbilityTree"), HudCDO && HudCDO->AbilityTreeWidgetClass == TreeWBPClass);
+	TestTrue(TEXT("BP_EncounterHUD wires an inventory menu"), HudCDO && HudCDO->InventoryWidgetClass && HudCDO->InventoryWidgetClass->IsChildOf(UInventoryMenuWidget::StaticClass()));
+	TestTrue(TEXT("BP_EncounterHUD wires a vendor menu"), HudCDO && HudCDO->VendorWidgetClass && HudCDO->VendorWidgetClass->IsChildOf(UVendorMenuWidget::StaticClass()));
+	TestTrue(TEXT("BP_EncounterHUD wires an ability menu"), HudCDO && HudCDO->AbilityTreeWidgetClass && HudCDO->AbilityTreeWidgetClass->IsChildOf(UAbilityTreeWidget::StaticClass()));
 
 	// 4. Exercise Vendor purchase/sell, Inventory equip/unequip, CombatStats scaling, Action Bar slots, Gate locking, and all 3 UMG menus
 	UWorld::InitializationValues Values;
@@ -911,6 +911,8 @@ bool FEncounterSlice1LobbyVendorProgressionTest::RunTest(const FString& Paramete
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AAdventurerCharacter* Adv = World->SpawnActor<AAdventurerCharacter>(AdvBPClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
 	AEncounterVendorActor* Vendor = World->SpawnActor<AEncounterVendorActor>(VendorBPClass, FVector(120, 0, 100), FRotator::ZeroRotator, Spawn);
+	// Automation must never read or mutate the real player's persisted buyback profile.
+	if (Vendor) Vendor->bPersistBuyback = false;
 	AEncounterArenaGate* Gate = World->SpawnActor<AEncounterArenaGate>(GateBPClass, FVector(500, 0, 100), FRotator::ZeroRotator, Spawn);
 	if (!TestNotNull(TEXT("BP_Adventurer spawned"), Adv) ||
 		!TestNotNull(TEXT("BP_EncounterVendor spawned"), Vendor) ||

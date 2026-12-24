@@ -54,7 +54,7 @@ Current assumption for first implementation:
 
 - Does the vendor sell fixed items, unlock items after bosses, or both?
 - Can the vendor upgrade equipped gear only, or any gear in inventory?
-- Is there buyback for sold gear?
+- Resolved: buyback retains the last 12 sold items per vendor at their captured sale price, persists across restarts, and is editor-configurable. See `Commerce_UI.md`.
 
 ## Boss Progression
 
