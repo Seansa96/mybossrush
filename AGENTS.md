@@ -243,3 +243,7 @@ Keep explanations concise and actionable.
 - **Per-push size ceiling:** Keep every commit/push under **`150 MB`** total so the repository never approaches GitHub's 2 GB push limit or bloats clone times.
 - **Never commit large Marketplace/Fab asset packs:** Packs over `50 MB` (such as `Content/ParagonSevarog/`) must stay excluded in `.gitignore` and have their free download/re-install steps documented in `Docs/Asset_Sources.md`.
 - **Never commit generated/binary build artifacts:** Keep `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`, and raw archives (`*.zip`, `*.7z`, `*.rar`, `*.pak`, `*.pdb`, `*.exe`, `*.dll`) out of Git (verified locally by `Scripts/CheckGitLimits.ps1` and in CI by `.github/workflows/repo-hygiene.yml`).
+- **Parallel agent branching (`main` vs `codex`):**
+  - Antigravity works on `main` in the primary workspace (`MyBossRush/`).
+  - Codex works on `codex` in its isolated git worktree (`../MyBossRush-codex/`).
+  - To prevent unmergeable binary `.uasset`/`.umap` conflicts, keep Codex focused on C++ (`Source/`), scripts, and docs while Antigravity handles Blueprint/UMG asset updates, UE 5.2 compilation/tests, and merging `codex` into `main` (GitHub Actions `.github/workflows/codex-sync-pr.yml` automatically opens/updates a PR from `codex -> main` and flags any binary asset overlap).

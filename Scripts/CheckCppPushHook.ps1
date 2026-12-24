@@ -24,16 +24,19 @@ if ($payload.continuationActive -eq $true -or $payload.terminationReason -ne 'NO
 $repoRoot = if ($payload.cwd) { $payload.cwd } else { (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
 Push-Location $repoRoot
 try {
+    $branch = (& git rev-parse --abbrev-ref HEAD 2>$null).Trim()
+    if (-not $branch -or $branch -eq 'HEAD') { $branch = 'main' }
+
     $statusLines = & git status --porcelain -- "Source/*.h" "Source/*.cpp" "Source/**/*.h" "Source/**/*.cpp" 2>$null
     $hasDirtyCpp = ($statusLines | Where-Object { $_ -and $_.Trim().Length -gt 0 }).Count -gt 0
 
-    $aheadCpp = & git diff --name-only origin/main..HEAD -- "Source/*.h" "Source/*.cpp" "Source/**/*.h" "Source/**/*.cpp" 2>$null
+    $aheadCpp = & git diff --name-only "origin/$branch..HEAD" -- "Source/*.h" "Source/*.cpp" "Source/**/*.h" "Source/**/*.cpp" 2>$null
     $hasUnpushedCpp = ($aheadCpp | Where-Object { $_ -and $_.Trim().Length -gt 0 }).Count -gt 0
 
     if ($hasDirtyCpp -or $hasUnpushedCpp) {
         $result = @{
             decision = 'continue'
-            reason   = 'Uncommitted or unpushed C++ (.h/.cpp) changes were detected. Run Scripts/CheckGitLimits.ps1 to verify GitHub size limits, then commit and push to origin main before finishing.'
+            reason   = "Uncommitted or unpushed C++ (.h/.cpp) changes were detected on branch '$branch'. Run Scripts/CheckGitLimits.ps1 to verify GitHub size limits, then commit and push to origin $branch before finishing."
         } | ConvertTo-Json -Compress
         Write-Output $result
         exit 0

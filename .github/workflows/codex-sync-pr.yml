@@ -1,0 +1,121 @@
+name: Sync Codex Branch PR
+
+on:
+  push:
+    branches: [ codex ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-or-update-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Analyze codex diff and check UE5 binary asset conflicts
+        id: analyze
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main codex
+
+          AHEAD=$(git rev-list --count origin/main..origin/codex)
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+          if [ "$AHEAD" -eq 0 ]; then
+            echo "codex is up to date with main; no PR needed."
+            exit 0
+          fi
+
+          BASE=$(git merge-base origin/main origin/codex)
+          CODEX_FILES=$(git diff --name-only "$BASE"..origin/codex || true)
+          MAIN_FILES=$(git diff --name-only "$BASE"..origin/main || true)
+
+          CPP_LIST=$(echo "$CODEX_FILES" | grep -E '\.(h|cpp|cs)$' || true)
+          ASSET_LIST=$(echo "$CODEX_FILES" | grep -E '\.(uasset|umap)$' || true)
+          MAIN_ASSETS=$(echo "$MAIN_FILES" | grep -E '\.(uasset|umap)$' || true)
+
+          # Detect any binary UE5 assets edited on BOTH main and codex since branch divergence
+          OVERLAP=""
+          if [ -n "$ASSET_LIST" ] && [ -n "$MAIN_ASSETS" ]; then
+            OVERLAP=$(comm -12 <(echo "$ASSET_LIST" | sort -u) <(echo "$MAIN_ASSETS" | sort -u) || true)
+          fi
+
+          # Check whether a clean git merge is possible right now
+          MERGE_CONFLICT="false"
+          if ! git merge-tree "$BASE" origin/main origin/codex | grep -q "^+<<<<<<<"; then
+            MERGE_CONFLICT="false"
+          else
+            MERGE_CONFLICT="true"
+          fi
+
+          {
+            echo "## Automated Codex -> Main Sync PR"
+            echo ""
+            echo "- **Commits ahead of \`main\`:** $AHEAD"
+            if [ -n "$OVERLAP" ]; then
+              echo "- **BINARY ASSET CONFLICT DETECTED:** Both \`main\` and \`codex\` modified the same \`.uasset\`/\`.umap\` file(s) — resolve in Unreal Editor before merging!"
+            elif [ -n "$ASSET_LIST" ]; then
+              echo "- **UE5 Binary Assets Modified on \`codex\`:** Yes (no overlap with \`main\`, but verify in Unreal Editor before merging)."
+            else
+              echo "- **UE5 Binary Assets Modified:** None (pure text/code diff — safe to merge after UE5 compile & test)."
+            fi
+            if [ "$MERGE_CONFLICT" = "true" ]; then
+              echo "- **Text Merge Conflicts:** Detected — resolve locally before merging."
+            else
+              echo "- **Text Merge Conflicts:** None detected."
+            fi
+            echo ""
+            echo "### C++ Files Changed on \`codex\`"
+            if [ -n "$CPP_LIST" ]; then
+              while IFS= read -r f; do
+                [ -z "$f" ] && continue
+                echo "- \`$f\`"
+              done <<< "$CPP_LIST"
+            else
+              echo "- *(none)*"
+            fi
+            if [ -n "$OVERLAP" ]; then
+              echo ""
+              echo "### Conflicting Binary UE5 Assets (Modified on Both Branches)"
+              while IFS= read -r f; do
+                [ -z "$f" ] && continue
+                echo "- \`$f\`"
+              done <<< "$OVERLAP"
+            fi
+            echo ""
+            echo "### Pre-Merge Verification Checklist (Local UE 5.2)"
+            echo "- [ ] \`Repo Hygiene & GitHub Size Limits\` CI check passed"
+            echo "- [ ] Merged/rebased locally and compiled with \`Scripts/BuildEncounter.cmd\`"
+            echo "- [ ] Passed \`Automation RunTests MyBossRush; Quit\`"
+          } > pr_body.md
+
+          cat pr_body.md >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$OVERLAP" ]; then
+            echo "::warning::Binary UE5 asset overlap detected between main and codex."
+          fi
+
+      - name: Create or update Pull Request (codex -> main)
+        if: steps.analyze.outputs.ahead != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          EXISTING_PR=$(gh pr list --base main --head codex --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --body-file pr_body.md
+            echo "Updated open PR #$EXISTING_PR (codex -> main)."
+          else
+            gh pr create \
+              --base main \
+              --head codex \
+              --title "Sync codex branch into main" \
+              --body-file pr_body.md
+            echo "Created new PR (codex -> main)."
+          fi
