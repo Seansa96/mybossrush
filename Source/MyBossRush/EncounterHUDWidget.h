@@ -42,6 +42,9 @@ struct FActionBarSlotView
 	bool bIsProcced = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|ActionBar")
+	bool bInterruptAlertActive = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|ActionBar")
 	bool bInsufficientMana = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|ActionBar")
@@ -104,6 +107,28 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Boss")
 	float GetBossWindupRemainingSeconds() const;
+
+	// Current Target Unit Frame getters (tracks CombatTargetingComponent->GetCurrentTarget(): Sevarog, Runestone, or None)
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	bool HasCurrentTarget() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	AActor* GetCurrentTargetActor() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	FText GetCurrentTargetDisplayName() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	float GetCurrentTargetHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	float GetCurrentTargetMaxHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	float GetCurrentTargetHealthPercent() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Target")
+	bool IsCurrentTargetCastingInterruptible() const;
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Player")
 	float GetPlayerCurrentHealth() const;
@@ -183,16 +208,34 @@ public:
 	FLinearColor BossHealthColor = FLinearColor(0.65f, 0.08f, 0.12f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style")
-	FLinearColor BossWindupColor = FLinearColor(0.90f, 0.35f, 0.05f, 1.0f);
+	FLinearColor BossWindupColor = FLinearColor(0.90f, 0.48f, 0.08f, 1.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style")
-	FLinearColor BossInterruptibleCastColor = FLinearColor(0.58f, 0.22f, 0.92f, 1.0f);
+	/** Color of the cast bar when the boss/target is casting an INTERRUPTIBLE ability (Red by default; customize anytime in WBP_EncounterHUD). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Interrupt")
+	FLinearColor BossInterruptibleCastColor = FLinearColor(0.95f, 0.08f, 0.12f, 1.0f);
+
+	/** Outer glow/border highlight color pulsing around the cast bar during an interruptible cast. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Interrupt")
+	FLinearColor BossInterruptibleBorderColor = FLinearColor(1.0f, 0.28f, 0.25f, 1.0f);
+
+	/** Subtle border color around the cast bar for uninterruptible casts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Interrupt")
+	FLinearColor BossUninterruptibleBorderColor = FLinearColor(0.16f, 0.16f, 0.20f, 0.92f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style")
 	FLinearColor BossCataclysmCastColor = FLinearColor(0.45f, 0.06f, 0.72f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style")
-	FLinearColor BossShacklesCastColor = FLinearColor(0.75f, 0.14f, 0.65f, 1.0f);
+	FLinearColor BossShacklesCastColor = FLinearColor(0.46f, 0.28f, 0.62f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Target")
+	FLinearColor TargetHealthColor = FLinearColor(0.76f, 0.16f, 0.20f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Target")
+	FLinearColor TargetActiveBorderColor = FLinearColor(0.98f, 0.80f, 0.18f, 0.95f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|Target")
+	FLinearColor TargetNoneBorderColor = FLinearColor(0.18f, 0.18f, 0.22f, 0.65f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style")
 	FLinearColor PlayerHealthColor = FLinearColor(0.08f, 0.50f, 0.22f, 1.0f);
@@ -218,6 +261,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|ActionBar")
 	FLinearColor ActionBarProcHighlightColor = FLinearColor(0.82f, 0.62f, 0.12f, 0.96f);
 
+	/** Action Bar highlight color for your Interrupt key when the target is casting an interruptible spell. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|ActionBar")
+	FLinearColor ActionBarInterruptAlertColor = FLinearColor(0.92f, 0.10f, 0.14f, 0.98f);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD|Style|ActionBar")
 	FLinearColor ActionBarInsufficientManaColor = FLinearColor(0.12f, 0.20f, 0.45f, 0.92f);
 
@@ -234,10 +281,25 @@ public:
 	TObjectPtr<UTextBlock> BossHealthText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> BossCastAlertBorder;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
 	TObjectPtr<UProgressBar> BossWindupBar;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BossWindupText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> TargetFrameBorder;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TargetNameText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> TargetHealthBar;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TargetHealthText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Widgets", meta = (BindWidgetOptional))
 	TObjectPtr<UProgressBar> PlayerHealthBar;

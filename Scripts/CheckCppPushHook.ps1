@@ -15,8 +15,8 @@ try {
     exit 0
 }
 
-# Never loop if a Stop continuation already ran or the turn ended abnormally
-if ($payload.continuationActive -eq $true -or $payload.terminationReason -ne 'NO_TOOL_CALL') {
+# Never loop if a Stop continuation already ran, background tasks are still running, or the turn ended abnormally
+if ($payload.continuationActive -eq $true -or $payload.fullyIdle -eq $false -or $payload.terminationReason -ne 'NO_TOOL_CALL') {
     Write-Output '{}'
     exit 0
 }

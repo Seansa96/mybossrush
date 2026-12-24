@@ -5,12 +5,14 @@
 #include "AbilityDefinition.h"
 #include "AdventurerCharacter.h"
 #include "CombatStatusComponent.h"
+#include "CombatTargetingComponent.h"
 #include "DodgeComponent.h"
 #include "EncounterVendorActor.h"
 #include "GoldComponent.h"
 #include "HealthComponent.h"
 #include "MyBossRushGameMode.h"
 #include "ResourceComponent.h"
+#include "ShacklesRunestoneActor.h"
 #include "TestEncounterBoss.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -71,6 +73,7 @@ void UEncounterHUDWidget::ApplyStyleColors()
 {
 	if (BossHealthBar) BossHealthBar->SetFillColorAndOpacity(BossHealthColor);
 	if (BossWindupBar) BossWindupBar->SetFillColorAndOpacity(BossWindupColor);
+	if (TargetHealthBar) TargetHealthBar->SetFillColorAndOpacity(TargetHealthColor);
 	if (PlayerHealthBar) PlayerHealthBar->SetFillColorAndOpacity(PlayerHealthColor);
 	if (PlayerManaBar) PlayerManaBar->SetFillColorAndOpacity(PlayerManaColor);
 	if (DodgeRechargeBar) DodgeRechargeBar->SetFillColorAndOpacity(DodgeRechargeColor);
@@ -186,6 +189,90 @@ float UEncounterHUDWidget::GetBossWindupRemainingSeconds() const
 {
 	const ATestEncounterBoss* Boss = GetObservedBoss();
 	return (IsValid(Boss) && Boss->IsCasting()) ? Boss->GetCurrentCastRemainingSeconds() : 0.0f;
+}
+
+AActor* UEncounterHUDWidget::GetCurrentTargetActor() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UCombatTargetingComponent* Targeting = Player->FindComponentByClass<UCombatTargetingComponent>())
+		{
+			AActor* Target = Targeting->GetCurrentTarget();
+			if (IsValid(Target))
+			{
+				return Target;
+			}
+		}
+	}
+	return nullptr;
+}
+
+bool UEncounterHUDWidget::HasCurrentTarget() const
+{
+	return IsValid(GetCurrentTargetActor());
+}
+
+FText UEncounterHUDWidget::GetCurrentTargetDisplayName() const
+{
+	AActor* Target = GetCurrentTargetActor();
+	if (!IsValid(Target))
+	{
+		return FText::FromString(TEXT("No Target  [Tab]"));
+	}
+	if (const ATestEncounterBoss* Boss = Cast<ATestEncounterBoss>(Target))
+	{
+		const FString BaseName = Boss->BossDisplayName.IsEmpty() ? TEXT("Sevarog") : Boss->BossDisplayName;
+		if (Boss->GetShacklesDamageStacks() > 0)
+		{
+			const int32 BonusPct = FMath::RoundToInt((Boss->GetBossDamageMultiplier() - 1.0f) * 100.0f);
+			return FText::FromString(FString::Printf(TEXT("TARGET: %s [+%d%%]"), *BaseName, BonusPct));
+		}
+		return FText::FromString(FString::Printf(TEXT("TARGET: %s"), *BaseName));
+	}
+	if (Cast<AShacklesRunestoneActor>(Target))
+	{
+		return FText::FromString(TEXT("TARGET: Shackles Runestone"));
+	}
+	return FText::FromString(FString::Printf(TEXT("TARGET: %s"), *Target->GetName()));
+}
+
+float UEncounterHUDWidget::GetCurrentTargetHealth() const
+{
+	if (const AActor* Target = GetCurrentTargetActor())
+	{
+		if (const UHealthComponent* Health = Target->FindComponentByClass<UHealthComponent>())
+		{
+			return Health->CurrentHealth;
+		}
+	}
+	return 0.0f;
+}
+
+float UEncounterHUDWidget::GetCurrentTargetMaxHealth() const
+{
+	if (const AActor* Target = GetCurrentTargetActor())
+	{
+		if (const UHealthComponent* Health = Target->FindComponentByClass<UHealthComponent>())
+		{
+			return Health->MaxHealth;
+		}
+	}
+	return 0.0f;
+}
+
+float UEncounterHUDWidget::GetCurrentTargetHealthPercent() const
+{
+	const float MaxHealth = GetCurrentTargetMaxHealth();
+	return MaxHealth > 0.0f ? FMath::Clamp(GetCurrentTargetHealth() / MaxHealth, 0.0f, 1.0f) : 0.0f;
+}
+
+bool UEncounterHUDWidget::IsCurrentTargetCastingInterruptible() const
+{
+	if (const ATestEncounterBoss* TargetBoss = Cast<ATestEncounterBoss>(GetCurrentTargetActor()))
+	{
+		return TargetBoss->IsCurrentCastInterruptible();
+	}
+	return false;
 }
 
 float UEncounterHUDWidget::GetPlayerCurrentHealth() const
@@ -411,9 +498,14 @@ TArray<FActiveStatusView> UEncounterHUDWidget::GetPlayerBuffs() const
 TArray<FActiveStatusView> UEncounterHUDWidget::GetTargetDebuffs() const
 {
 	TArray<FActiveStatusView> Result;
-	if (const ATestEncounterBoss* Boss = GetObservedBoss())
+	const AActor* StatusTarget = GetCurrentTargetActor();
+	if (!IsValid(StatusTarget))
 	{
-		if (const UCombatStatusComponent* Statuses = Boss->FindComponentByClass<UCombatStatusComponent>())
+		StatusTarget = GetObservedBoss();
+	}
+	if (IsValid(StatusTarget))
+	{
+		if (const UCombatStatusComponent* Statuses = StatusTarget->FindComponentByClass<UCombatStatusComponent>())
 		{
 			Statuses->GetActiveStatusViews(true, Result);
 		}
@@ -430,6 +522,7 @@ TArray<FActionBarSlotView> UEncounterHUDWidget::GetActionBarSlots() const
 	const UAbilityComponent* Abilities = Player ? Player->FindComponentByClass<UAbilityComponent>() : nullptr;
 	const UResourceComponent* Resources = Player ? Player->FindComponentByClass<UResourceComponent>() : nullptr;
 	const float GCD = Abilities ? Abilities->GetGlobalCooldownRemaining() : 0.0f;
+	const bool bTargetInterruptible = IsCurrentTargetCastingInterruptible() || IsBossCastInterruptible();
 
 	for (int32 i = 0; i < UAbilityComponent::DefaultActionBarSize; ++i)
 	{
@@ -451,6 +544,10 @@ TArray<FActionBarSlotView> UEncounterHUDWidget::GetActionBarSlots() const
 			View.ProcRequired = Ability->RequiredStrikeCount;
 			View.ProcStacks = Ability->RequiredStrikeCount > 0 ? FMath::Min(Abilities->GetStrikeProcCount(), Ability->RequiredStrikeCount) : 0;
 			View.bIsProcced = Abilities->IsAbilityProcReady(Ability);
+			View.bInterruptAlertActive = bTargetInterruptible
+				&& Ability->EffectType == EAbilityEffectType::InterruptTargetCast
+				&& !View.bIsOnCooldown
+				&& !View.bInsufficientMana;
 			View.bIsUsable = Abilities->CanUseAbility(Ability);
 		}
 		Slots.Add(View);
@@ -532,6 +629,17 @@ void UEncounterHUDWidget::RefreshActionBar()
 			BgColor = ActionBarCooldownColor;
 			BottomLine = FString::Printf(TEXT("%.1fs"), Data.CooldownRemaining);
 			TextColor = FLinearColor(0.85f, 0.85f, 0.85f, 1.0f);
+		}
+		else if (Data.bInterruptAlertActive)
+		{
+			const float Pulse = GetWorld() ? (0.78f + 0.22f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 10.0f))) : 1.0f;
+			BgColor = FLinearColor(
+				ActionBarInterruptAlertColor.R * Pulse,
+				ActionBarInterruptAlertColor.G * Pulse,
+				ActionBarInterruptAlertColor.B * Pulse,
+				ActionBarInterruptAlertColor.A);
+			BottomLine = TEXT("KICK!");
+			TextColor = FLinearColor::White;
 		}
 		else if (Data.bIsProcced)
 		{
@@ -660,6 +768,24 @@ void UEncounterHUDWidget::RefreshHUD()
 	const ATestEncounterBoss* Boss = GetObservedBoss();
 	const EBossAttackType BossAttack = IsValid(Boss) ? Boss->GetActiveAttackType() : EBossAttackType::None;
 	const ESlateVisibility CastVisibility = bCasting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	if (BossCastAlertBorder)
+	{
+		BossCastAlertBorder->SetVisibility(CastVisibility);
+		if (bCasting)
+		{
+			if (bInterruptible)
+			{
+				const float Pulse = GetWorld() ? (0.65f + 0.35f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 11.0f))) : 1.0f;
+				FLinearColor BorderCol = FMath::Lerp(BossInterruptibleCastColor, FLinearColor::White, 0.35f * Pulse);
+				BorderCol.A = 0.98f;
+				BossCastAlertBorder->SetBrushColor(BorderCol);
+			}
+			else
+			{
+				BossCastAlertBorder->SetBrushColor(BossUninterruptibleBorderColor);
+			}
+		}
+	}
 	if (BossWindupBar)
 	{
 		BossWindupBar->SetVisibility(CastVisibility);
@@ -676,8 +802,45 @@ void UEncounterHUDWidget::RefreshHUD()
 		if (bCasting)
 		{
 			const FString CastName = GetBossCastName().ToString();
-			const FString Tag = bInterruptible ? TEXT(" [INTERRUPT]") : TEXT("");
-			BossWindupText->SetText(FText::FromString(FString::Printf(TEXT("%s%s  %.1fs"), *CastName, *Tag, GetBossWindupRemainingSeconds())));
+			const FString Label = bInterruptible
+				? FString::Printf(TEXT("[INTERRUPT!]  %s  %.1fs"), *CastName, GetBossWindupRemainingSeconds())
+				: FString::Printf(TEXT("%s  %.1fs"), *CastName, GetBossWindupRemainingSeconds());
+			BossWindupText->SetText(FText::FromString(Label));
+		}
+	}
+
+	// Current Target Unit Frame (mirrored opposite Player Frame in WoW style)
+	const bool bHasTarget = HasCurrentTarget();
+	const bool bShowTargetFrame = bHasBoss || bHasTarget;
+	const ESlateVisibility TargetVisibility = bShowTargetFrame ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	if (TargetFrameBorder)
+	{
+		TargetFrameBorder->SetVisibility(TargetVisibility);
+		TargetFrameBorder->SetBrushColor(bHasTarget ? TargetActiveBorderColor : TargetNoneBorderColor);
+	}
+	if (TargetNameText)
+	{
+		TargetNameText->SetVisibility(TargetVisibility);
+		TargetNameText->SetText(GetCurrentTargetDisplayName());
+		TargetNameText->SetColorAndOpacity(FSlateColor(bHasTarget ? FLinearColor(1.0f, 0.95f, 0.65f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.70f, 0.85f)));
+	}
+	if (TargetHealthBar)
+	{
+		TargetHealthBar->SetVisibility(TargetVisibility);
+		TargetHealthBar->SetPercent(bHasTarget ? GetCurrentTargetHealthPercent() : 0.0f);
+		TargetHealthBar->SetFillColorAndOpacity(bHasTarget ? TargetHealthColor : FLinearColor(0.22f, 0.22f, 0.26f, 0.75f));
+	}
+	if (TargetHealthText)
+	{
+		TargetHealthText->SetVisibility(TargetVisibility);
+		if (bHasTarget)
+		{
+			const float Pct = GetCurrentTargetHealthPercent() * 100.0f;
+			TargetHealthText->SetText(FText::FromString(FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetCurrentTargetHealth(), GetCurrentTargetMaxHealth(), Pct)));
+		}
+		else
+		{
+			TargetHealthText->SetText(FText::FromString(TEXT("No Target")));
 		}
 	}
 
@@ -687,7 +850,8 @@ void UEncounterHUDWidget::RefreshHUD()
 	}
 	if (PlayerHealthText)
 	{
-		PlayerHealthText->SetText(FText::FromString(FString::Printf(TEXT("Health  %.0f / %.0f"), GetPlayerCurrentHealth(), GetPlayerMaxHealth())));
+		const float Pct = GetPlayerHealthPercent() * 100.0f;
+		PlayerHealthText->SetText(FText::FromString(FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetPlayerCurrentHealth(), GetPlayerMaxHealth(), Pct)));
 	}
 	if (PlayerManaBar)
 	{

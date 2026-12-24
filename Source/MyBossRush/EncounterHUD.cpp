@@ -22,6 +22,8 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "CanvasItem.h"
+#include "Components/CapsuleComponent.h"
+#include "DrawDebugHelpers.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
@@ -291,30 +293,136 @@ void AEncounterHUD::DrawHUD()
 		}
 	}
 
-	// Project floating HP bars above living Shackles of Night Runestones
+	// 3D Ground Target Ring + Tight World Nameplates (Sevarog + Shackles Runestones)
 	const UCombatTargetingComponent* Targeting = Player->FindComponentByClass<UCombatTargetingComponent>();
 	const AActor* CurrentTarget = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	for (TActorIterator<AShacklesRunestoneActor> It(GetWorld()); It; ++It)
+
+	// Draw crisp WoW-style ground target circle under the currently targeted actor
+	if (bShowGroundTargetRing && IsValid(CurrentTarget) && !Mode->IsInLobby())
 	{
-		const AShacklesRunestoneActor* Stone = *It;
-		if (!IsValid(Stone) || !Stone->IsAlive()) continue;
-		FVector2D ScreenPos;
-		if (PlayerOwner->ProjectWorldLocationToScreen(Stone->GetActorLocation() + FVector(0.0f, 0.0f, 165.0f), ScreenPos, true))
+		const ATestEncounterBoss* TargetBoss = Cast<ATestEncounterBoss>(CurrentTarget);
+		const AShacklesRunestoneActor* TargetStone = Cast<AShacklesRunestoneActor>(CurrentTarget);
+		const bool bValidCombatTarget = (TargetBoss && TargetBoss->Health && !TargetBoss->Health->IsDead() && !TargetBoss->IsSuspendedInAir())
+			|| (TargetStone && TargetStone->IsAlive());
+		if (bValidCombatTarget)
 		{
-			const bool bTargeted = (CurrentTarget == Stone);
-			const float BarW = 148.0f;
-			const float BarH = 18.0f;
+			const float RingRadius = TargetBoss ? TargetRingRadiusBoss : TargetRingRadiusRunestone;
+			const float RingZ = IsValid(Boss) ? (Boss->GetGroundZ() + 4.0f) : 6.0f;
+			const FVector Center(CurrentTarget->GetActorLocation().X, CurrentTarget->GetActorLocation().Y, RingZ);
+			const float Pulse = 0.88f + 0.12f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.0f);
+			const FColor OuterCol = TargetRingColor.ToFColor(true);
+			const FColor InnerCol = TargetedNameplateBorderColor.ToFColor(true);
+			constexpr int32 RingSegments = 36;
+			for (int32 Seg = 0; Seg < RingSegments; ++Seg)
+			{
+				const float A0 = (TWO_PI * Seg) / RingSegments;
+				const float A1 = (TWO_PI * (Seg + 1)) / RingSegments;
+				const FVector P0 = Center + FVector(FMath::Cos(A0) * RingRadius, FMath::Sin(A0) * RingRadius, 0.0f);
+				const FVector P1 = Center + FVector(FMath::Cos(A1) * RingRadius, FMath::Sin(A1) * RingRadius, 0.0f);
+				DrawDebugLine(GetWorld(), P0, P1, OuterCol, false, -1.0f, 0, 5.0f);
+
+				const float InnerR = RingRadius * 0.86f * Pulse;
+				const FVector I0 = Center + FVector(FMath::Cos(A0) * InnerR, FMath::Sin(A0) * InnerR, 1.0f);
+				const FVector I1 = Center + FVector(FMath::Cos(A1) * InnerR, FMath::Sin(A1) * InnerR, 1.0f);
+				DrawDebugLine(GetWorld(), I0, I1, InnerCol, false, -1.0f, 0, 2.5f);
+			}
+		}
+	}
+
+	// Draw tight world nameplate + cast bar directly above Sevarog
+	if (bShowWorldNameplates && IsValid(Boss) && !Mode->IsInLobby() && Boss->Health && !Boss->Health->IsDead())
+	{
+		const FVector BossAnchor = Boss->GetActorLocation() + FVector(0.0f, 0.0f, 125.0f + BossNameplateZPadding);
+		FVector2D ScreenPos;
+		if (PlayerOwner->ProjectWorldLocationToScreen(BossAnchor, ScreenPos, true))
+		{
+			const bool bTargeted = (CurrentTarget == Boss);
+			const float BarW = bTargeted ? 196.0f : 148.0f;
+			const float BarH = bTargeted ? 20.0f : 15.0f;
 			const float X = ScreenPos.X - BarW * 0.5f;
 			const float Y = ScreenPos.Y - BarH;
+			const float Alpha = bTargeted ? 1.0f : 0.72f;
+
 			if (bTargeted)
 			{
-				DrawRect(FLinearColor(1.0f, 0.85f, 0.20f, 0.95f), X - 2.0f, Y - 2.0f, BarW + 4.0f, BarH + 4.0f);
+				FLinearColor BorderCol = TargetedNameplateBorderColor;
+				BorderCol.A = 0.98f;
+				DrawRect(BorderCol, X - 3.0f, Y - 3.0f, BarW + 6.0f, BarH + 6.0f);
 			}
-			DrawRect(FLinearColor(0.04f, 0.02f, 0.06f, 0.88f), X, Y, BarW, BarH);
-			const float Pct = Stone->Health->MaxHealth > 0.0f ? FMath::Clamp(Stone->Health->CurrentHealth / Stone->Health->MaxHealth, 0.0f, 1.0f) : 0.0f;
-			DrawRect(FLinearColor(0.65f, 0.20f, 0.92f, 1.0f), X, Y, BarW * Pct, BarH);
-			const FString Label = FString::Printf(TEXT("%sRunestone %.0f/%.0f"), bTargeted ? TEXT("[TARGET] ") : TEXT(""), Stone->Health->CurrentHealth, Stone->Health->MaxHealth);
-			DrawText(Label, FLinearColor::White, X + 4.0f, Y + 1.0f, GEngine->GetSmallFont());
+			DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.88f * Alpha), X, Y, BarW, BarH);
+			const float Pct = Boss->Health->MaxHealth > 0.0f ? FMath::Clamp(Boss->Health->CurrentHealth / Boss->Health->MaxHealth, 0.0f, 1.0f) : 0.0f;
+			DrawRect(FLinearColor(0.76f, 0.10f, 0.14f, Alpha), X, Y, BarW * Pct, BarH);
+
+			const FString BossTitle = Boss->BossDisplayName.IsEmpty() ? TEXT("Sevarog") : Boss->BossDisplayName;
+			const FString Label = bTargeted
+				? FString::Printf(TEXT(">> %s  %.0f%% <<"), *BossTitle, Pct * 100.0f)
+				: FString::Printf(TEXT("%s  %.0f%%"), *BossTitle, Pct * 100.0f);
+			DrawText(Label, FLinearColor(1.0f, 1.0f, 1.0f, Alpha), X + 5.0f, Y + 2.0f, GEngine->GetSmallFont());
+
+			// Plater-style world nameplate cast bar right under Sevarog's HP bar (BRIGHT RED when interruptible!)
+			if (Boss->IsCasting())
+			{
+				const bool bInterruptible = Boss->IsCurrentCastInterruptible();
+				const float CastY = Y + BarH + 5.0f;
+				const float CastH = bInterruptible ? 20.0f : 14.0f;
+				const float CastFill = FMath::Clamp(1.0f - Boss->GetCurrentCastProgress(), 0.0f, 1.0f);
+				if (bInterruptible)
+				{
+					const float Pulse = 0.55f + 0.45f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 11.0f));
+					FLinearColor FlashCol = FMath::Lerp(NameplateInterruptibleCastColor, FLinearColor::White, 0.45f * Pulse);
+					FlashCol.A = 1.0f;
+					DrawRect(FlashCol, X - 3.0f, CastY - 3.0f, BarW + 6.0f, CastH + 6.0f);
+				}
+				DrawRect(FLinearColor(0.04f, 0.02f, 0.03f, 0.92f), X, CastY, BarW, CastH);
+				DrawRect(bInterruptible ? NameplateInterruptibleCastColor : NameplateUninterruptibleCastColor, X, CastY, BarW * CastFill, CastH);
+				const FString CastText = bInterruptible
+					? FString::Printf(TEXT("[INTERRUPT!] %s %.1fs"), *Boss->GetCurrentCastName(), Boss->GetCurrentCastRemainingSeconds())
+					: FString::Printf(TEXT("%s %.1fs"), *Boss->GetCurrentCastName(), Boss->GetCurrentCastRemainingSeconds());
+				DrawText(CastText, FLinearColor::White, X + 5.0f, CastY + 2.0f, GEngine->GetSmallFont());
+			}
+		}
+	}
+
+	// Draw tight world nameplates anchored snugly to the top of each living Shackles Runestone mesh
+	if (bShowWorldNameplates)
+	{
+		for (TActorIterator<AShacklesRunestoneActor> It(GetWorld()); It; ++It)
+		{
+			const AShacklesRunestoneActor* Stone = *It;
+			if (!IsValid(Stone) || !Stone->IsAlive()) continue;
+
+			// Compute exact visual top of the pillar mesh (falls back to capsule half-height = 110cm)
+			float TopZ = Stone->GetActorLocation().Z + 110.0f;
+			if (Stone->StoneMesh && Stone->StoneMesh->Bounds.BoxExtent.Z > 1.0f)
+			{
+				TopZ = Stone->StoneMesh->Bounds.Origin.Z + Stone->StoneMesh->Bounds.BoxExtent.Z;
+			}
+			const FVector AnchorPos(Stone->GetActorLocation().X, Stone->GetActorLocation().Y, TopZ + RunestoneNameplateZPadding);
+
+			FVector2D ScreenPos;
+			if (PlayerOwner->ProjectWorldLocationToScreen(AnchorPos, ScreenPos, true))
+			{
+				const bool bTargeted = (CurrentTarget == Stone);
+				const float BarW = bTargeted ? 176.0f : 138.0f;
+				const float BarH = bTargeted ? 20.0f : 15.0f;
+				const float X = ScreenPos.X - BarW * 0.5f;
+				const float Y = ScreenPos.Y - BarH;
+				const float Alpha = bTargeted ? 1.0f : 0.78f;
+
+				if (bTargeted)
+				{
+					FLinearColor BorderCol = TargetedNameplateBorderColor;
+					BorderCol.A = 0.98f;
+					DrawRect(BorderCol, X - 3.0f, Y - 3.0f, BarW + 6.0f, BarH + 6.0f);
+				}
+				DrawRect(FLinearColor(0.04f, 0.02f, 0.06f, 0.90f * Alpha), X, Y, BarW, BarH);
+				const float Pct = Stone->Health->MaxHealth > 0.0f ? FMath::Clamp(Stone->Health->CurrentHealth / Stone->Health->MaxHealth, 0.0f, 1.0f) : 0.0f;
+				DrawRect(FLinearColor(0.65f, 0.20f, 0.92f, Alpha), X, Y, BarW * Pct, BarH);
+				const FString Label = bTargeted
+					? FString::Printf(TEXT(">> Runestone %.0f/%.0f <<"), Stone->Health->CurrentHealth, Stone->Health->MaxHealth)
+					: FString::Printf(TEXT("Runestone %.0f/%.0f"), Stone->Health->CurrentHealth, Stone->Health->MaxHealth);
+				DrawText(Label, FLinearColor(1.0f, 1.0f, 1.0f, Alpha), X + 5.0f, Y + 2.0f, GEngine->GetSmallFont());
+			}
 		}
 	}
 

@@ -24,7 +24,7 @@ AShacklesRunestoneActor::AShacklesRunestoneActor()
 
 	StoneMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StoneMesh"));
 	StoneMesh->SetupAttachment(RootComponent);
-	StoneMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -110.0f));
+	StoneMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
 	StoneMesh->SetRelativeScale3D(FVector(0.9f, 0.9f, 2.2f));
 	StoneMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PillarMesh(TEXT("/Engine/BasicShapes/Cylinder"));
@@ -41,11 +41,13 @@ AShacklesRunestoneActor::AShacklesRunestoneActor()
 
 	OverheadLabel = CreateDefaultSubobject<UTextRenderComponent>(TEXT("OverheadLabel"));
 	OverheadLabel->SetupAttachment(RootComponent);
-	OverheadLabel->SetRelativeLocation(FVector(0.0f, 0.0f, 145.0f));
+	OverheadLabel->SetRelativeLocation(FVector(0.0f, 0.0f, 122.0f));
 	OverheadLabel->SetHorizontalAlignment(EHTA_Center);
-	OverheadLabel->SetWorldSize(28.0f);
+	OverheadLabel->SetWorldSize(24.0f);
 	OverheadLabel->SetTextRenderColor(FColor(210, 120, 255));
 	OverheadLabel->SetText(FText::FromString(TEXT("Runestone (100/100)")));
+	// HUD draws a clean camera-facing nameplate snugly above the pillar mesh; keep 3D text hidden by default to avoid double labels.
+	OverheadLabel->SetVisibility(false);
 }
 
 void AShacklesRunestoneActor::BeginPlay()

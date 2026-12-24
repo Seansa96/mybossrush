@@ -624,15 +624,184 @@ bool UEncounterAnimAssetBuilder::BuildEncounterBlueprintAndUIAssets()
 			DebuffsBox->bIsVariable = true;
 			if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(DebuffsBox))
 			{
-				Slot->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
-				Slot->SetAlignment(FVector2D(0.5f, 0.0f));
-				Slot->SetPosition(FVector2D(0.0f, 108.0f));
+				Slot->SetAnchors(FAnchors(0.5f, 1.0f, 0.5f, 1.0f));
+				Slot->SetAlignment(FVector2D(0.0f, 1.0f));
+				Slot->SetPosition(FVector2D(170.0f, -108.0f));
 				Slot->SetAutoSize(true);
 			}
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(HudWidgetBP);
 		}
+
+		// One-time WoW-style centered combat HUD migration (runs only when TargetFrameBorder is not yet present so future user UMG edits are preserved).
+		if (!HudWidgetBP->WidgetTree->FindWidget(TEXT("TargetFrameBorder")))
+		{
+			UWidgetTree* Tree = HudWidgetBP->WidgetTree;
+			const FAnchors BottomCenter(0.5f, 1.0f, 0.5f, 1.0f);
+			const FAnchors TopRight(1.0f, 0.0f, 1.0f, 0.0f);
+
+			auto MoveCanvasWidget = [&](const TCHAR* WidgetName, FAnchors Anchors, FVector2D Align, FVector2D Pos, FVector2D Size, bool bAutoSize, int32 ZOrder = 1)
+			{
+				if (UWidget* W = Tree->FindWidget(FName(WidgetName)))
+				{
+					if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(W->Slot))
+					{
+						Slot->SetAnchors(Anchors);
+						Slot->SetAlignment(Align);
+						Slot->SetPosition(Pos);
+						Slot->SetAutoSize(bAutoSize);
+						if (!bAutoSize)
+						{
+							Slot->SetSize(Size);
+						}
+						Slot->SetZOrder(ZOrder);
+					}
+				}
+			};
+
+			// 1. Add BossCastAlertBorder behind BossWindupBar (pulses bright RED/WHITE on interruptible casts)
+			if (!Tree->FindWidget(TEXT("BossCastAlertBorder")))
+			{
+				UBorder* CastBorder = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BossCastAlertBorder"));
+				CastBorder->bIsVariable = true;
+				CastBorder->SetBrushColor(FLinearColor(0.95f, 0.08f, 0.12f, 0.98f));
+				if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(CastBorder))
+				{
+					Slot->SetAnchors(BottomCenter);
+					Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+					Slot->SetPosition(FVector2D(0.0f, -206.0f));
+					Slot->SetSize(FVector2D(392.0f, 40.0f));
+					Slot->SetZOrder(0);
+				}
+			}
+
+			// 2. Add mirrored WoW Target Unit Frame (Right of center, opposite Player Health Bar)
+			UBorder* TargetBorder = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TargetFrameBorder"));
+			TargetBorder->bIsVariable = true;
+			TargetBorder->SetBrushColor(FLinearColor(0.98f, 0.80f, 0.18f, 0.95f));
+			if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(TargetBorder))
+			{
+				Slot->SetAnchors(BottomCenter);
+				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+				Slot->SetPosition(FVector2D(300.0f, -142.0f));
+				Slot->SetSize(FVector2D(268.0f, 42.0f));
+				Slot->SetZOrder(0);
+			}
+
+			UTextBlock* TargetName = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TargetNameText"));
+			TargetName->bIsVariable = true;
+			TargetName->SetText(FText::FromString(TEXT("TARGET: Sevarog")));
+			TargetName->SetJustification(ETextJustify::Center);
+			TargetName->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.95f, 0.65f, 1.0f)));
+			TargetName->SetShadowOffset(FVector2D(1.0f, 1.0f));
+			TargetName->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
+			{
+				FSlateFontInfo Font = TargetName->GetFont();
+				Font.Size = 13;
+				TargetName->SetFont(Font);
+			}
+			if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(TargetName))
+			{
+				Slot->SetAnchors(BottomCenter);
+				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+				Slot->SetPosition(FVector2D(300.0f, -188.0f));
+				Slot->SetSize(FVector2D(268.0f, 22.0f));
+				Slot->SetZOrder(2);
+			}
+
+			UProgressBar* TargetHPBar = Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("TargetHealthBar"));
+			TargetHPBar->bIsVariable = true;
+			TargetHPBar->SetPercent(1.0f);
+			TargetHPBar->SetFillColorAndOpacity(FLinearColor(0.76f, 0.16f, 0.20f, 1.0f));
+			if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(TargetHPBar))
+			{
+				Slot->SetAnchors(BottomCenter);
+				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+				Slot->SetPosition(FVector2D(300.0f, -146.0f));
+				Slot->SetSize(FVector2D(260.0f, 34.0f));
+				Slot->SetZOrder(1);
+			}
+
+			UTextBlock* TargetHPText = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TargetHealthText"));
+			TargetHPText->bIsVariable = true;
+			TargetHPText->SetText(FText::FromString(TEXT("1000 / 1000  |  100%")));
+			TargetHPText->SetJustification(ETextJustify::Center);
+			TargetHPText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+			TargetHPText->SetShadowOffset(FVector2D(1.0f, 1.0f));
+			TargetHPText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
+			{
+				FSlateFontInfo Font = TargetHPText->GetFont();
+				Font.Size = 13;
+				TargetHPText->SetFont(Font);
+			}
+			if (UCanvasPanelSlot* Slot = ExistingCanvas->AddChildToCanvas(TargetHPText))
+			{
+				Slot->SetAnchors(BottomCenter);
+				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+				Slot->SetPosition(FVector2D(300.0f, -153.0f));
+				Slot->SetSize(FVector2D(252.0f, 22.0f));
+				Slot->SetZOrder(2);
+			}
+
+			// 3. Reposition existing widgets into the WoW-style centered combat layout
+			// Center-Lower Cast Bar (prominent, right above combat cluster)
+			MoveCanvasWidget(TEXT("BossWindupBar"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -210.0f), FVector2D(384.0f, 32.0f), false, 1);
+			MoveCanvasWidget(TEXT("BossWindupText"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -215.0f), FVector2D(384.0f, 22.0f), false, 2);
+			if (UTextBlock* CastTxt = Cast<UTextBlock>(Tree->FindWidget(TEXT("BossWindupText"))))
+			{
+				FSlateFontInfo Font = CastTxt->GetFont();
+				Font.Size = 14;
+				CastTxt->SetFont(Font);
+			}
+
+			// Player Unit Frame (Left of center, with Buffs tucked right underneath)
+			MoveCanvasWidget(TEXT("PlayerHealthBar"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(-300.0f, -146.0f), FVector2D(260.0f, 34.0f), false, 1);
+			MoveCanvasWidget(TEXT("PlayerHealthText"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(-300.0f, -153.0f), FVector2D(252.0f, 22.0f), false, 2);
+			if (UTextBlock* PlayerHPTxt = Cast<UTextBlock>(Tree->FindWidget(TEXT("PlayerHealthText"))))
+			{
+				PlayerHPTxt->SetJustification(ETextJustify::Center);
+			}
+			MoveCanvasWidget(TEXT("PlayerBuffsBox"), BottomCenter, FVector2D(0.0f, 1.0f), FVector2D(-430.0f, -108.0f), FVector2D::ZeroVector, true, 2);
+
+			// Target Debuffs tucked directly beneath Target Unit Frame
+			MoveCanvasWidget(TEXT("TargetDebuffsBox"), BottomCenter, FVector2D(0.0f, 1.0f), FVector2D(170.0f, -108.0f), FVector2D::ZeroVector, true, 2);
+
+			// Center Resource (Mana), Dodge, and Action Bar stack
+			MoveCanvasWidget(TEXT("PlayerManaBar"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -124.0f), FVector2D(280.0f, 20.0f), false, 1);
+			MoveCanvasWidget(TEXT("PlayerManaText"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -126.0f), FVector2D(280.0f, 18.0f), false, 2);
+			if (UTextBlock* ManaTxt = Cast<UTextBlock>(Tree->FindWidget(TEXT("PlayerManaText"))))
+			{
+				ManaTxt->SetJustification(ETextJustify::Center);
+				FSlateFontInfo Font = ManaTxt->GetFont();
+				Font.Size = 11;
+				ManaTxt->SetFont(Font);
+			}
+			MoveCanvasWidget(TEXT("DodgeStatusText"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -100.0f), FVector2D::ZeroVector, true, 2);
+			MoveCanvasWidget(TEXT("DodgeRechargeBar"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -82.0f), FVector2D(280.0f, 12.0f), false, 1);
+			MoveCanvasWidget(TEXT("ActionBarBox"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -14.0f), FVector2D::ZeroVector, true, 2);
+			MoveCanvasWidget(TEXT("InteractionPromptText"), BottomCenter, FVector2D(0.5f, 1.0f), FVector2D(0.0f, -258.0f), FVector2D::ZeroVector, true, 2);
+
+			// Top-Right Boss Encounter Frame (stays visible even while target-swapping to Runestones!)
+			MoveCanvasWidget(TEXT("BossNameText"), TopRight, FVector2D(1.0f, 0.0f), FVector2D(-24.0f, 18.0f), FVector2D(280.0f, 22.0f), true, 2);
+			MoveCanvasWidget(TEXT("BossHealthBar"), TopRight, FVector2D(1.0f, 0.0f), FVector2D(-24.0f, 44.0f), FVector2D(280.0f, 24.0f), false, 1);
+			MoveCanvasWidget(TEXT("BossHealthText"), TopRight, FVector2D(1.0f, 0.0f), FVector2D(-24.0f, 46.0f), FVector2D(280.0f, 20.0f), false, 2);
+
+			// Upper-Center Encounter Banner
+			MoveCanvasWidget(TEXT("EncounterMessageText"), FAnchors(0.5f, 0.22f, 0.5f, 0.22f), FVector2D(0.5f, 0.5f), FVector2D::ZeroVector, FVector2D::ZeroVector, true, 3);
+
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(HudWidgetBP);
+		}
 	}
 	FKismetEditorUtilities::CompileBlueprint(HudWidgetBP);
+	// Non-destructively upgrade default interruptible cast bar color from old purple to Red if untouched
+	if (UEncounterHUDWidget* HudWidgetCDO = HudWidgetBP->GeneratedClass ? Cast<UEncounterHUDWidget>(HudWidgetBP->GeneratedClass->GetDefaultObject()) : nullptr)
+	{
+		if (HudWidgetCDO->BossInterruptibleCastColor.Equals(FLinearColor(0.58f, 0.22f, 0.92f, 1.0f), 0.02f))
+		{
+			HudWidgetCDO->BossInterruptibleCastColor = FLinearColor(0.95f, 0.08f, 0.12f, 1.0f);
+			FBlueprintEditorUtils::MarkBlueprintAsModified(HudWidgetBP);
+			FKismetEditorUtilities::CompileBlueprint(HudWidgetBP);
+		}
+	}
 	SaveAssetPackage(HudWidgetBP);
 
 	auto MakeLabeledButton = [](UWidgetTree* Tree, UCanvasPanel* Canvas, const TCHAR* Name, const TCHAR* Caption, FAnchors Anchors, FVector2D Align, FVector2D Pos, FVector2D Size, FLinearColor BgColor) -> UButton*

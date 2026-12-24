@@ -1191,8 +1191,16 @@ bool FEncounterSlice2AbilitiesInterruptAndHUDTest::RunTest(const FString& Parame
 		TestNotNull(TEXT("ActionBarBox bound"), HudWidget->ActionBarBox.Get());
 		TestNotNull(TEXT("PlayerBuffsBox bound"), HudWidget->PlayerBuffsBox.Get());
 		TestNotNull(TEXT("TargetDebuffsBox bound"), HudWidget->TargetDebuffsBox.Get());
+		TestNotNull(TEXT("TargetFrameBorder bound"), HudWidget->TargetFrameBorder.Get());
+		TestNotNull(TEXT("TargetNameText bound"), HudWidget->TargetNameText.Get());
+		TestNotNull(TEXT("TargetHealthBar bound"), HudWidget->TargetHealthBar.Get());
+		TestNotNull(TEXT("TargetHealthText bound"), HudWidget->TargetHealthText.Get());
+		TestNotNull(TEXT("BossCastAlertBorder bound"), HudWidget->BossCastAlertBorder.Get());
+		TestTrue(TEXT("Interruptible cast bar defaults to Red"), HudWidget->BossInterruptibleCastColor.R > 0.85f && HudWidget->BossInterruptibleCastColor.G < 0.20f);
 		HudWidget->SetObservedActors(Adv, Boss);
 		HudWidget->RefreshHUD();
+		TestTrue(TEXT("HUD reports active current target"), HudWidget->HasCurrentTarget());
+		TestTrue(TEXT("Target Unit Frame shows Sevarog"), HudWidget->GetCurrentTargetDisplayName().ToString().Contains(TEXT("Sevarog")));
 		TestEqual(TEXT("GetActionBarSlots returns 8 slots"), HudWidget->GetActionBarSlots().Num(), 8);
 		TestTrue(TEXT("GetPlayerBuffs reports active player buffs"), HudWidget->GetPlayerBuffs().Num() > 0);
 		TestTrue(TEXT("GetTargetDebuffs reports Rend on Sevarog"), HudWidget->GetTargetDebuffs().Num() > 0);
