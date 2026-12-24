@@ -33,6 +33,8 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/Skeleton.h"
 #include "AnimationGraph.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -235,6 +237,70 @@ UAnimGraphNode_Root* ClearAnimGraphKeepRoot(UAnimationGraph* AnimGraph)
 }
 }
 #endif // WITH_EDITOR
+
+bool UEncounterAnimAssetBuilder::BuildSwordPreview()
+{
+#if WITH_EDITOR
+	const FString Path = TEXT("/Game/Animations/Adventurer");
+	UAnimSequence* Source = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Animations/Adventurer/Retargeted/RTG_Sword_Regular_A.RTG_Sword_Regular_A"));
+	if (!Source) return false;
+	const FString Name = TEXT("A_WeightedCut");
+	if (FPackageName::DoesPackageExist(Path / Name)) return false;
+	UAnimSequence* Cut = DuplicateObject<UAnimSequence>(Source, CreatePackage(*(Path / Name)), *Name);
+	Cut->SetFlags(RF_Public | RF_Standalone);
+	FAssetRegistryModule::AssetCreated(Cut);
+	const IAnimationDataModel* Model = Source->GetDataModel();
+	auto& Controller = Cut->GetController();
+	const auto& Ref = Source->GetSkeleton()->GetReferenceSkeleton();
+	TArray<FName> Names;
+	Model->GetBoneTrackNames(Names);
+	Controller.OpenBracket(FText::FromString(TEXT("Sword stance")), false);
+	bool Ok = true;
+	for (FName Bone : { FName("thigh_l"), FName("thigh_r"), FName("upperarm_l"), FName("upperarm_r"), FName("spine_01") })
+	{
+		if (!Names.Contains(Bone)) { Ok = false; break; }
+		const FString Label = Bone.ToString();
+		const bool Leg = Label.StartsWith(TEXT("thigh"));
+		const double Side = Label.EndsWith(TEXT("_l")) ? -1. : 1.;
+		TArray<FVector> P,S;
+		TArray<FQuat> R;
+		for (int32 I=0; I<Model->GetNumberOfKeys(); ++I)
+		{
+			const FFrameNumber Frame(I);
+			FTransform Local = Model->GetBoneTrackTransform(Bone, Frame);
+			FTransform Parent = FTransform::Identity;
+			for (int32 J=Ref.GetParentIndex(Ref.FindBoneIndex(Bone)); J>=0; J=Ref.GetParentIndex(J))
+			{
+				const FName N = Ref.GetBoneName(J);
+				Parent = Parent * (Names.Contains(N) ? Model->GetBoneTrackTransform(N, Frame) : Ref.GetRefBonePose()[J]);
+			}
+			// Quinn faces +Y in mesh space. Spread from the hip and shoulder, not the wrists.
+			const double T = double(I)/(Model->GetNumberOfKeys()-1);
+			const double Load = FMath::Sin(PI * FMath::Min(1., T/.56));
+			if (Bone == FName("spine_01"))
+			{
+				Local.AddToTranslation(Parent.InverseTransformVector(FVector(0,0,3.2*Load - 1.6*FMath::Sin(PI*T))));
+				const FQuat Twist(FVector::UpVector, -.22*Load);
+				Local.SetRotation(Parent.GetRotation().Inverse()*Twist*Parent.GetRotation()*Local.GetRotation());
+			}
+			else
+			{
+				const double Degrees = Leg ? 6. : (Side < 0 ? 19. : 5.+12.*Load);
+				const FQuat Open(FVector::RightVector, FMath::DegreesToRadians(-Side*Degrees));
+				Local.SetRotation(Parent.GetRotation().Inverse()*Open*Parent.GetRotation()*Local.GetRotation());
+			}
+			P.Add(Local.GetTranslation()); R.Add(Local.GetRotation().GetNormalized()); S.Add(Local.GetScale3D());
+		}
+		Ok &= Controller.SetBoneTrackKeys(Bone,P,R,S,false);
+	}
+	Controller.CloseBracket(false);
+	if (!Ok || !SaveAssetPackage(Cut)) return false;
+	return BuildMontageAsset(Path,TEXT("AM_WeightedCut"),Source->GetSkeleton(),Cut,TEXT("UpperBody"),0,0,.12f,.14f)
+		&& BuildMontageAsset(Path,TEXT("AM_PlantedCut"),Source->GetSkeleton(),Cut,TEXT("DefaultSlot"),0,0,.12f,.14f);
+#else
+	return false;
+#endif
+}
 
 bool UEncounterAnimAssetBuilder::BuildEncounterAnimationAssets()
 {
