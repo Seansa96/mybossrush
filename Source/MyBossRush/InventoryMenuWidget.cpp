@@ -8,6 +8,7 @@
 #include "GoldComponent.h"
 #include "InventoryComponent.h"
 #include "MenuActionProxy.h"
+#include "MenuEntryWidget.h"
 #include "WeaponDamageComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -33,24 +34,6 @@ FString GearSlotToString(EGearSlot Slot)
 	}
 }
 
-FString FormatGearSummary(const UGearItemDefinition* Item)
-{
-	if (!Item) return TEXT("Empty");
-	TArray<FString> Parts;
-	Parts.Add(FString::Printf(TEXT("Slot: %s"), *GearSlotToString(Item->GearSlot)));
-	if (Item->WeaponDamageRange.MaxDamage > 0.0f)
-	{
-		Parts.Add(FString::Printf(TEXT("Weapon Damage: %.0f - %.0f"), Item->WeaponDamageRange.MinDamage, Item->WeaponDamageRange.MaxDamage));
-	}
-	for (const FGearStatModifier& Mod : Item->StatModifiers)
-	{
-		const UEnum* StatEnum = StaticEnum<EGearStat>();
-		const FString StatName = StatEnum ? StatEnum->GetNameStringByValue(static_cast<int64>(Mod.Stat)) : TEXT("Stat");
-		Parts.Add(FString::Printf(TEXT("+%.0f %s"), Mod.Value, *StatName));
-	}
-	Parts.Add(FString::Printf(TEXT("Sell Value: %dg"), Item->SellValue));
-	return FString::Join(Parts, TEXT("\n"));
-}
 }
 
 void UInventoryMenuWidget::NativeConstruct()
@@ -114,23 +97,18 @@ void UInventoryMenuWidget::RefreshInventory()
 		{
 			const EGearSlot GearSlot = Slots[i];
 			const UGearItemDefinition* Equipped = Equipment->GetEquippedItem(GearSlot);
-			UButton* Btn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-			const FString ItemLabel = Equipped ? FString::Printf(TEXT("%s: %s [Click Unequip]"), *GearSlotToString(GearSlot), *Equipped->DisplayName.ToString())
-				: FString::Printf(TEXT("%s: (Empty)"), *GearSlotToString(GearSlot));
-			Label->SetText(FText::FromString(ItemLabel));
-			FSlateFontInfo Font = Label->GetFont();
-			Font.Size = 11;
-			Label->SetFont(Font);
-			Btn->AddChild(Label);
-			Btn->SetIsEnabled(Equipped != nullptr);
+			UMenuEntryWidget* Btn = WidgetTree->ConstructWidget<UMenuEntryWidget>(EntryWidgetClass ? EntryWidgetClass.Get() : UMenuEntryWidget::StaticClass());
+			Btn->RowWidth = EquipmentRowSize.X; Btn->RowHeight = EquipmentRowSize.Y; Btn->IconSize = EquipmentIconSize; Btn->ContentPadding = 5.f;
+			Btn->Configure(Equipped ? Equipped->DisplayName : FText::FromString(TEXT("Empty")), FText::FromString(GearSlotToString(GearSlot)),
+				Equipped ? Equipped->Icon.Get() : nullptr, UMenuEntryWidget::GearTooltip(Equipped));
+			if (!Equipped && Btn->ActionButton) Btn->ActionButton->SetIsEnabled(false);
 
 			UMenuActionProxy* Proxy = NewObject<UMenuActionProxy>(this);
 			Proxy->ActionTag = TEXT("Unequip");
 			Proxy->Index = static_cast<int32>(GearSlot);
 			Proxy->OnTriggered.BindUObject(this, &UInventoryMenuWidget::HandleProxyAction);
 			ActionProxies.Add(Proxy);
-			Btn->OnClicked.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
+			Btn->OnActivated.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
 
 			if (UVerticalBoxSlot* BoxSlot = EquippedSlotsBox->AddChildToVerticalBox(Btn))
 			{
@@ -142,29 +120,25 @@ void UInventoryMenuWidget::RefreshInventory()
 	if (InventoryGrid && Inventory)
 	{
 		InventoryGrid->ClearChildren();
+		InventoryGrid->SetSlotPadding(FMargin(SlotPadding));
+		InventoryGrid->SetMinDesiredSlotWidth(SlotSize);
+		InventoryGrid->SetMinDesiredSlotHeight(SlotSize);
 		const int32 MaxSize = Inventory->GetMaxInventorySize();
-		constexpr int32 Columns = 6;
+		const int32 Columns = FMath::Clamp(InventoryColumns, 1, 10);
 		for (int32 i = 0; i < MaxSize; ++i)
 		{
 			const UGearItemDefinition* Item = Inventory->GetItemAtIndex(i);
-			UButton* SlotBtn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-			const FString Caption = Item ? Item->DisplayName.ToString() : FString::Printf(TEXT("[%d]"), i + 1);
-			Label->SetText(FText::FromString(Caption));
-			FSlateFontInfo Font = Label->GetFont();
-			Font.Size = 10;
-			Label->SetFont(Font);
-			SlotBtn->AddChild(Label);
-			SlotBtn->SetBackgroundColor(i == SelectedSlotIndex
-				? FLinearColor(0.85f, 0.65f, 0.15f, 1.0f)
-				: (Item ? FLinearColor(0.22f, 0.30f, 0.42f, 1.0f) : FLinearColor(0.10f, 0.10f, 0.12f, 0.85f)));
+			UMenuEntryWidget* SlotBtn = WidgetTree->ConstructWidget<UMenuEntryWidget>(EntryWidgetClass ? EntryWidgetClass.Get() : UMenuEntryWidget::StaticClass());
+			SlotBtn->RowWidth = SlotSize; SlotBtn->RowHeight = SlotSize; SlotBtn->IconSize = FMath::Max(24.f, SlotSize - 12.f); SlotBtn->ContentPadding = 5.f;
+			SlotBtn->Configure(Item ? Item->DisplayName : FText::GetEmpty(), FText::GetEmpty(), Item ? Item->Icon.Get() : nullptr,
+				UMenuEntryWidget::GearTooltip(Item), true, i == SelectedSlotIndex);
 
 			UMenuActionProxy* Proxy = NewObject<UMenuActionProxy>(this);
 			Proxy->ActionTag = TEXT("SelectSlot");
 			Proxy->Index = i;
 			Proxy->OnTriggered.BindUObject(this, &UInventoryMenuWidget::HandleProxyAction);
 			ActionProxies.Add(Proxy);
-			SlotBtn->OnClicked.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
+			SlotBtn->OnActivated.AddDynamic(Proxy, &UMenuActionProxy::HandleClicked);
 
 			if (UUniformGridSlot* GridSlot = InventoryGrid->AddChildToUniformGrid(SlotBtn, i / Columns, i % Columns))
 			{
@@ -180,11 +154,11 @@ void UInventoryMenuWidget::RefreshInventory()
 
 	if (SelectedItemNameText)
 	{
-		SelectedItemNameText->SetText(SelectedItem ? SelectedItem->DisplayName : FText::FromString(TEXT("Select an inventory slot")));
+		SelectedItemNameText->SetText(SelectedItem ? SelectedItem->DisplayName : FText::GetEmpty());
 	}
 	if (SelectedItemDetailsText)
 	{
-		SelectedItemDetailsText->SetText(FText::FromString(SelectedItem ? FormatGearSummary(SelectedItem) : TEXT("Click an item slot to inspect, equip, sell, or delete.")));
+		SelectedItemDetailsText->SetText(FText::GetEmpty());
 	}
 	if (EquipButton) EquipButton->SetIsEnabled(SelectedItem != nullptr);
 	if (SellButton) SellButton->SetIsEnabled(SelectedItem != nullptr && Character->CanSellGearNow());

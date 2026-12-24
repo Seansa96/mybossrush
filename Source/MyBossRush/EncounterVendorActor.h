@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "VendorBuybackSaveGame.h"
 #include "EncounterVendorActor.generated.h"
 
 class UAbilityDefinition;
@@ -70,6 +71,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vendor")
 	bool TrySellInventorySlot(AActor* Seller, int32 InventorySlotIndex, int32& OutGoldEarned, FString& OutReason);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Buyback") FName PersistentVendorId = TEXT("Quartermaster");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Buyback") FString BuybackSaveSlot = TEXT("MyBossRush_Buyback_LocalPlayer");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Buyback", meta=(ClampMin="0", UIMin="0", UIMax="8")) int32 SaveUserIndex = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Buyback", meta=(ClampMin="1", ClampMax="100", UIMin="1", UIMax="24")) int32 MaxBuybackItems = 12;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Buyback") bool bPersistBuyback = true;
+	UFUNCTION(BlueprintCallable, Category="Vendor|Buyback") TArray<FVendorBuybackEntry> GetBuybackEntries();
+	UFUNCTION(BlueprintCallable, Category="Vendor|Buyback") bool ReloadBuybackHistory();
+	UFUNCTION(BlueprintCallable, Category="Vendor|Buyback") bool TryBuybackItem(AActor* Buyer, FGuid EntryId, FString& OutReason);
+	UFUNCTION(BlueprintPure, Category="Vendor|Buyback") bool IsBuybackHistoryAvailable() const { return bBuybackHistoryLoaded; }
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor")
 	TObjectPtr<UCapsuleComponent> Collision;
 
@@ -81,4 +92,11 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor")
 	TObjectPtr<UTextRenderComponent> OverheadLabel;
+
+private:
+	UPROPERTY(Transient) TObjectPtr<UVendorBuybackSaveGame> BuybackHistory;
+	bool bTradeInProgress = false;
+	bool bBuybackLoadAttempted = false;
+	bool bBuybackHistoryLoaded = false;
+	bool SaveBuybackEntries(const TArray<FVendorBuybackEntry>& Entries);
 };

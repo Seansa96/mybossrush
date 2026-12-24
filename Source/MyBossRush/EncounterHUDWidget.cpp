@@ -8,6 +8,7 @@
 #include "CombatTargetingComponent.h"
 #include "DodgeComponent.h"
 #include "EncounterVendorActor.h"
+#include "MenuEntryWidget.h"
 #include "GoldComponent.h"
 #include "HealthComponent.h"
 #include "MyBossRushGameMode.h"
@@ -20,6 +21,9 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -534,6 +538,7 @@ TArray<FActionBarSlotView> UEncounterHUDWidget::GetActionBarSlots() const
 		{
 			View.bHasAbility = true;
 			View.AbilityName = Ability->DisplayName;
+			View.Icon = Ability->Icon;
 			const float AbCD = Abilities->GetAbilityCooldownRemaining(Ability);
 			const float EffectiveCD = Ability->bTriggersGlobalCooldown ? FMath::Max(AbCD, GCD) : AbCD;
 			View.CooldownRemaining = EffectiveCD;
@@ -573,8 +578,8 @@ void UEncounterHUDWidget::RefreshActionBar()
 		for (int32 i = 0; i < UAbilityComponent::DefaultActionBarSize; ++i)
 		{
 			USizeBox* Sizer = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			Sizer->SetWidthOverride(84.0f);
-			Sizer->SetHeightOverride(56.0f);
+			Sizer->SetWidthOverride(ActionBarSlotSize);
+			Sizer->SetHeightOverride(ActionBarSlotSize);
 
 			UBorder* Frame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 			Frame->SetPadding(FMargin(4.0f, 3.0f));
@@ -590,7 +595,18 @@ void UEncounterHUDWidget::RefreshActionBar()
 			Font.Size = 10;
 			Label->SetFont(Font);
 
-			Frame->AddChild(Label);
+			UOverlay* Overlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+			UImage* Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Overlay->AddChildToOverlay(Icon);
+			UOverlaySlot* LabelSlot = Overlay->AddChildToOverlay(Label);
+			LabelSlot->SetHorizontalAlignment(HAlign_Center);
+			LabelSlot->SetVerticalAlignment(VAlign_Bottom);
+			UTextBlock* Hotkey = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+			Hotkey->SetText(FText::AsNumber(i + 1));
+			Hotkey->SetShadowOffset(FVector2D(1.f, 1.f));
+			FSlateFontInfo KeyFont = Hotkey->GetFont(); KeyFont.Size = 10; Hotkey->SetFont(KeyFont);
+			Overlay->AddChildToOverlay(Hotkey)->SetHorizontalAlignment(HAlign_Left);
+			Frame->AddChild(Overlay);
 			Sizer->AddChild(Frame);
 			if (UHorizontalBoxSlot* HSlot = ActionBarBox->AddChildToHorizontalBox(Sizer))
 			{
@@ -600,6 +616,8 @@ void UEncounterHUDWidget::RefreshActionBar()
 			FActionBarSlotWidgets Entry;
 			Entry.Frame = Frame;
 			Entry.Label = Label;
+			Entry.Hotkey = Hotkey;
+			Entry.Icon = Icon;
 			ActionBarSlotWidgets.Add(Entry);
 		}
 	}
@@ -610,6 +628,12 @@ void UEncounterHUDWidget::RefreshActionBar()
 		const FActionBarSlotView& Data = Slots[i];
 		FActionBarSlotWidgets& Widgets = ActionBarSlotWidgets[i];
 		if (!Widgets.Frame || !Widgets.Label) continue;
+		if (Widgets.Icon)
+		{
+			Widgets.Icon->SetBrushFromTexture(Data.Icon);
+			Widgets.Icon->SetVisibility(Data.Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+			Widgets.Icon->SetColorAndOpacity(Data.bIsUsable ? FLinearColor::White : FLinearColor(.4f, .4f, .4f, 1.f));
+		}
 
 		if (!Data.bHasAbility)
 		{
@@ -665,7 +689,7 @@ void UEncounterHUDWidget::RefreshActionBar()
 		}
 
 		Widgets.Frame->SetBrushColor(BgColor);
-		Widgets.Label->SetText(FText::FromString(FString::Printf(TEXT("[%d] %s\n%s"), i + 1, *ShortName, *BottomLine)));
+		Widgets.Label->SetText(FText::FromString(Data.Icon ? (BottomLine == TEXT("Ready") ? FString() : BottomLine) : ShortName + TEXT("\n") + BottomLine));
 		Widgets.Label->SetColorAndOpacity(FSlateColor(TextColor));
 	}
 }

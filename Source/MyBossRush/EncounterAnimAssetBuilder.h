@@ -17,4 +17,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Encounter|Editor")
 	static bool BuildEncounterBlueprintAndUIAssets();
+
+	/** Creates new commerce layouts only; never rebuilds or replaces existing authored trees. */
+	UFUNCTION(BlueprintCallable, Category="Encounter|Editor")
+	static bool BuildCommerceUIAssets();
 };

@@ -6,6 +6,8 @@
 #include "Engine/DataAsset.h"
 #include "GearItemDefinition.generated.h"
 
+class UTexture2D;
+
 UENUM(BlueprintType)
 enum class EGearSlot : uint8
 {
@@ -65,6 +67,9 @@ class MYBOSSRUSH_API UGearItemDefinition : public UPrimaryDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gear")
 	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Gear|Presentation")
+	TObjectPtr<UTexture2D> Icon;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gear", meta = (MultiLine = "true"))
 	FText Description;

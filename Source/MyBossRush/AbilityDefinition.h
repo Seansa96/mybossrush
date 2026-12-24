@@ -9,6 +9,7 @@
 class UAnimMontage;
 class UParticleSystem;
 class USoundBase;
+class UTexture2D;
 
 UENUM(BlueprintType)
 enum class EAbilityEffectType : uint8
@@ -27,6 +28,9 @@ class MYBOSSRUSH_API UAbilityDefinition : public UPrimaryDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability")
 	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|Presentation")
+	TObjectPtr<UTexture2D> Icon;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (MultiLine = "true"))
 	FText Description;

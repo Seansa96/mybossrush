@@ -6,6 +6,8 @@
 #include "GearItemDefinition.h"
 #include "GoldComponent.h"
 #include "InventoryComponent.h"
+#include "MyBossRushGameMode.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -69,6 +71,8 @@ bool AEncounterVendorActor::IsActorInRange(const AActor* Actor) const
 
 bool AEncounterVendorActor::TryBuyAbility(AActor* Buyer, int32 OfferIndex, FString& OutReason)
 {
+	if (bTradeInProgress || !IsActorInRange(Buyer)) { OutReason = TEXT("Vendor is out of range or busy"); return false; }
+	TGuardValue<bool> TradeGuard(bTradeInProgress, true);
 	if (!IsValid(Buyer))
 	{
 		OutReason = TEXT("Invalid buyer");
@@ -114,6 +118,8 @@ bool AEncounterVendorActor::TryBuyAbility(AActor* Buyer, int32 OfferIndex, FStri
 
 bool AEncounterVendorActor::TryBuyGear(AActor* Buyer, int32 OfferIndex, FString& OutReason)
 {
+	if (bTradeInProgress || !IsActorInRange(Buyer)) { OutReason = TEXT("Vendor is out of range or busy"); return false; }
+	TGuardValue<bool> TradeGuard(bTradeInProgress, true);
 	if (!IsValid(Buyer))
 	{
 		OutReason = TEXT("Invalid buyer");
@@ -169,6 +175,12 @@ bool AEncounterVendorActor::TryBuyGear(AActor* Buyer, int32 OfferIndex, FString&
 bool AEncounterVendorActor::TrySellInventorySlot(AActor* Seller, int32 InventorySlotIndex, int32& OutGoldEarned, FString& OutReason)
 {
 	OutGoldEarned = 0;
+	const AMyBossRushGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AMyBossRushGameMode>() : nullptr;
+	if (bTradeInProgress || (!IsActorInRange(Seller) && !(Mode && Mode->IsInLobby())))
+	{
+		OutReason = TEXT("Return to the lobby or vendor to sell gear"); return false;
+	}
+	TGuardValue<bool> TradeGuard(bTradeInProgress, true);
 	if (!IsValid(Seller))
 	{
 		OutReason = TEXT("Invalid seller");
@@ -188,12 +200,104 @@ bool AEncounterVendorActor::TrySellInventorySlot(AActor* Seller, int32 Inventory
 		return false;
 	}
 
+	const int32 Price = FMath::Max(0, Item->SellValue);
+	if (static_cast<int64>(GoldComp->CurrentGold) + Price > MAX_int32)
+	{
+		OutReason = TEXT("Gold limit reached"); return false;
+	}
+	if (!ReloadBuybackHistory()) { OutReason = TEXT("Buyback history could not be loaded; sale canceled"); return false; }
+	if (bPersistBuyback && !Item->IsAsset()) { OutReason = TEXT("Only saved gear assets support persistent buyback"); return false; }
+	TArray<FVendorBuybackEntry> Updated = BuybackHistory->Entries;
+	FVendorBuybackEntry Entry;
+	Entry.EntryId = FGuid::NewGuid(); Entry.VendorId = PersistentVendorId; Entry.Item = Item; Entry.GoldPrice = Price;
+	Updated.Insert(Entry, 0);
+	int32 Kept = 0;
+	Updated.RemoveAll([&](const FVendorBuybackEntry& Existing) { return Existing.VendorId == PersistentVendorId && ++Kept > FMath::Clamp(MaxBuybackItems, 1, 100); });
+	// Persist before destructive inventory changes. A failed write must leave the sale untouched.
+	if (!SaveBuybackEntries(Updated)) { OutReason = TEXT("Buyback could not be saved; sale canceled"); return false; }
 	Inventory->RemoveItemAtIndex(InventorySlotIndex);
-	OutGoldEarned = FMath::Max(0, Item->SellValue);
+	OutGoldEarned = Price;
 	if (OutGoldEarned > 0)
 	{
 		GoldComp->AddGold(OutGoldEarned);
 	}
 	OutReason = FString::Printf(TEXT("Sold %s for %dg"), *Item->DisplayName.ToString(), OutGoldEarned);
+	return true;
+}
+
+bool AEncounterVendorActor::ReloadBuybackHistory()
+{
+	bBuybackLoadAttempted = true;
+	bBuybackHistoryLoaded = false;
+	if (!bPersistBuyback)
+	{
+		if (!BuybackHistory) BuybackHistory = NewObject<UVendorBuybackSaveGame>(this);
+		bBuybackHistoryLoaded = true;
+		return true;
+	}
+	if (PersistentVendorId.IsNone() || BuybackSaveSlot.IsEmpty() || SaveUserIndex < 0) return false;
+	if (UGameplayStatics::DoesSaveGameExist(BuybackSaveSlot, SaveUserIndex))
+	{
+		UVendorBuybackSaveGame* Loaded = Cast<UVendorBuybackSaveGame>(UGameplayStatics::LoadGameFromSlot(BuybackSaveSlot, SaveUserIndex));
+		if (!Loaded || Loaded->Version != 1) return false;
+		BuybackHistory = Loaded;
+	}
+	else BuybackHistory = NewObject<UVendorBuybackSaveGame>(this);
+	bBuybackHistoryLoaded = true;
+	return true;
+}
+
+bool AEncounterVendorActor::SaveBuybackEntries(const TArray<FVendorBuybackEntry>& Entries)
+{
+	UVendorBuybackSaveGame* Updated = NewObject<UVendorBuybackSaveGame>(this);
+	Updated->Entries = Entries;
+	if (bPersistBuyback && !UGameplayStatics::SaveGameToSlot(Updated, BuybackSaveSlot, SaveUserIndex)) return false;
+	BuybackHistory = Updated;
+	bBuybackHistoryLoaded = true;
+	bBuybackLoadAttempted = true;
+	return true;
+}
+
+TArray<FVendorBuybackEntry> AEncounterVendorActor::GetBuybackEntries()
+{
+	TArray<FVendorBuybackEntry> Result;
+	if (!bBuybackLoadAttempted) ReloadBuybackHistory();
+	if (!bBuybackHistoryLoaded || !BuybackHistory) return Result;
+	for (const FVendorBuybackEntry& Entry : BuybackHistory->Entries)
+	{
+		if (Entry.VendorId == PersistentVendorId) Result.Add(Entry);
+	}
+	return Result;
+}
+
+bool AEncounterVendorActor::TryBuybackItem(AActor* Buyer, FGuid EntryId, FString& OutReason)
+{
+	if (bTradeInProgress || !IsActorInRange(Buyer)) { OutReason = TEXT("Vendor is out of range or busy"); return false; }
+	TGuardValue<bool> TradeGuard(bTradeInProgress, true);
+	UInventoryComponent* Inventory = Buyer->FindComponentByClass<UInventoryComponent>();
+	UGoldComponent* Gold = Buyer->FindComponentByClass<UGoldComponent>();
+	if (!Inventory || !Gold) { OutReason = TEXT("Missing Inventory or Gold component"); return false; }
+	if (Inventory->IsFull()) { OutReason = TEXT("Inventory is full"); return false; }
+	if (!ReloadBuybackHistory()) { OutReason = TEXT("Buyback history could not be loaded"); return false; }
+	const int32 Index = BuybackHistory->Entries.IndexOfByPredicate([&](const FVendorBuybackEntry& Entry)
+	{ return Entry.EntryId == EntryId && Entry.VendorId == PersistentVendorId; });
+	if (Index == INDEX_NONE) { OutReason = TEXT("Buyback item is no longer available"); return false; }
+	const FVendorBuybackEntry Entry = BuybackHistory->Entries[Index];
+	UGearItemDefinition* Item = Entry.Item.LoadSynchronous();
+	if (!Item || Entry.GoldPrice < 0) { OutReason = TEXT("Buyback item asset is unavailable"); return false; }
+	if (!Gold->CanAfford(Entry.GoldPrice)) { OutReason = TEXT("Not enough gold"); return false; }
+	const TArray<FVendorBuybackEntry> Original = BuybackHistory->Entries;
+	TArray<FVendorBuybackEntry> Updated = Original;
+	Updated.RemoveAt(Index);
+	if (!SaveBuybackEntries(Updated)) { OutReason = TEXT("Buyback could not be saved; purchase canceled"); return false; }
+	const bool bPaid = Entry.GoldPrice == 0 || Gold->TrySpendGold(Entry.GoldPrice);
+	if (!bPaid || !Inventory->AddItem(Item))
+	{
+		if (bPaid && Entry.GoldPrice > 0) Gold->AddGold(Entry.GoldPrice);
+		const bool bRestored = SaveBuybackEntries(Original);
+		OutReason = bRestored ? TEXT("Purchase canceled") : TEXT("Buyback restore failed; check save storage");
+		return false;
+	}
+	OutReason = FString::Printf(TEXT("Bought back %s"), *Item->DisplayName.ToString());
 	return true;
 }

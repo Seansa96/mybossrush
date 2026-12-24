@@ -12,6 +12,7 @@ class UMenuActionProxy;
 class UTextBlock;
 class UUniformGridPanel;
 class UVerticalBox;
+class UMenuEntryWidget;
 
 UCLASS(Blueprintable)
 class MYBOSSRUSH_API UInventoryMenuWidget : public UUserWidget
@@ -24,6 +25,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "UI|Inventory")
 	void SetObservedCharacter(AAdventurerCharacter* InCharacter);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style") TSubclassOf<UMenuEntryWidget> EntryWidgetClass;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style", meta=(ClampMin="40", UIMin="48", UIMax="96")) float SlotSize = 60.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style", meta=(ClampMin="0", UIMin="0", UIMax="20")) float SlotPadding = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style", meta=(ClampMin="1", ClampMax="10", UIMin="4", UIMax="8")) int32 InventoryColumns = 6;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style", meta=(ClampMin="40", UIMin="50", UIMax="400")) FVector2D EquipmentRowSize = FVector2D(300.f, 54.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI|Inventory|Style", meta=(ClampMin="16", UIMin="24", UIMax="80")) float EquipmentIconSize = 40.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "UI|Inventory", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> GoldText;

@@ -94,3 +94,13 @@ The nine combat sounds cover weapon whooshes, one-handed sword hits, Cleave, and
 ### Git policy
 
 Keep the entire D: library external. `.gitignore` additionally excludes local `AssetLibrary/`, `Content/PrivateReference/`, `Content/ThirdParty/WoW/`, `Content/ThirdParty/FreePacks/`, and `Content/Audio/Combat/FreePackAudition/`, alongside the existing Sevarog and archive exclusions. Only source scripts, documentation, and ignore rules are intended for Git. Run `Scripts/CheckGitLimits.ps1` before committing any future imports. Ignore rules do not untrack files already committed; review staged changes before pushing.
+
+## 5. Commerce and Ability Icons - Ravenmore
+
+- Publisher: **Ravenmore**, [official Fantasy Icon Pack](https://ravenmore.itch.io/fantasy-icon-pack).
+- Free 2017 PNG subset (`RavenmoreIconPack_2017.zip`, official upload 649305). The prototype uses ten unchanged 128px icons; the larger PSD, unused images and archive stay outside the project at `D:/GameAssetLibrary/Licensed/UI/RavenmoreFantasyIcons`.
+- Publisher permission allows commercial game projects; credit/link is appreciated. **This is not CC0.** Do not redistribute the originals as another asset pack, use them for NFTs, or train AI on them. A publisher-page snapshot is retained by SetupCommerceIcons.ps1.
+- Audited archive SHA-256: `17F8328420CFCB28780BB632E5D2F26C32722E31B5F7568C353544BD8A86999C`. The setup/import scripts pin this version and never overwrite edited imported textures.
+- Ability placeholders: Strike = sword, Flourish = gold sword, Rend = dagger, Interrupt = hammer, Dash = boot, Defense = shield, Poise = helmet, Rage = double axe. These are readable prototype symbols, not final bespoke ability illustrations. Test gear uses wood/silver/gold swords, armor and boots.
+- Selected Unreal textures: `/Game/UI/Icons/Ravenmore/T_UI_*`. Optional `Icon` properties on AbilityDefinition and GearItemDefinition allow replacement directly in Editor.
+- See [Commerce_UI.md](Commerce_UI.md) for the focused installer, preservation rules, persistent buyback and rendered UI checks. No WoW export or image-reference icon is imported.

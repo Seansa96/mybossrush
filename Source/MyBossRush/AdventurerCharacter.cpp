@@ -377,25 +377,17 @@ bool AAdventurerCharacter::SellInventoryItem(int32 InventorySlotIndex, int32& Ou
 		OutReason = TEXT("Return to Lobby or visit the Vendor to sell gear");
 		return false;
 	}
-	if (!InventoryComponent || !GoldComponent)
+	AEncounterVendorActor* SaleVendor = FindNearbyVendor();
+	if (!SaleVendor && GetWorld())
 	{
-		OutReason = TEXT("Missing Inventory or Gold component");
-		return false;
+		for (TActorIterator<AEncounterVendorActor> It(GetWorld()); It; ++It)
+		{
+			if (IsValid(*It)) { SaleVendor = *It; break; }
+		}
 	}
-	UGearItemDefinition* Item = InventoryComponent->GetItemAtIndex(InventorySlotIndex);
-	if (!Item)
-	{
-		OutReason = TEXT("Selected slot is empty");
-		return false;
-	}
-	InventoryComponent->RemoveItemAtIndex(InventorySlotIndex);
-	OutGoldEarned = FMath::Max(0, Item->SellValue);
-	if (OutGoldEarned > 0)
-	{
-		GoldComponent->AddGold(OutGoldEarned);
-	}
-	OutReason = FString::Printf(TEXT("Sold %s for %dg"), *Item->DisplayName.ToString(), OutGoldEarned);
-	return true;
+	if (SaleVendor) return SaleVendor->TrySellInventorySlot(this, InventorySlotIndex, OutGoldEarned, OutReason);
+	OutReason = TEXT("No vendor is available to retain buyback history");
+	return false;
 }
 
 AEncounterVendorActor* AAdventurerCharacter::FindNearbyVendor() const
