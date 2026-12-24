@@ -337,6 +337,17 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		return;
 	}
 
+	// Collect DoT payloads before calling ApplyDamage so synchronous death callbacks
+	// (OnHealthComponentDepleted -> HandleOwnerDeath -> ClearAllStatuses) cannot clear
+	// ActiveStatuses mid-iteration and trigger an out-of-bounds crash.
+	struct FPendingDoTTick
+	{
+		TWeakObjectPtr<AActor> SourceActor;
+		float FinalDamage = 0.0f;
+	};
+	TArray<FPendingDoTTick> PendingDoTs;
+	const float DamageTakenMultiplier = GetDamageTakenMultiplier();
+
 	bool bAnyExpired = false;
 	for (int32 i = ActiveStatuses.Num() - 1; i >= 0; --i)
 	{
@@ -354,7 +365,7 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 				Status.DoTTickAccumulator -= Interval;
 				const float Chunk = FMath::Min(DamagePerTick, Status.DoTDamageRemaining);
 				Status.DoTDamageRemaining = FMath::Max(0.0f, Status.DoTDamageRemaining - Chunk);
-				ApplyDoTTick(Status, Chunk);
+				PendingDoTs.Add({ Status.SourceActor, Chunk * DamageTakenMultiplier });
 			}
 		}
 
@@ -365,7 +376,7 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			{
 				const float Remainder = Status.DoTDamageRemaining;
 				Status.DoTDamageRemaining = 0.0f;
-				ApplyDoTTick(Status, Remainder);
+				PendingDoTs.Add({ Status.SourceActor, Remainder * DamageTakenMultiplier });
 			}
 			ActiveStatuses.RemoveAt(i);
 			bAnyExpired = true;
@@ -376,5 +387,36 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		SyncMovementSpeed();
 		OnStatusesChanged.Broadcast(this);
+	}
+
+	if (PendingDoTs.Num() > 0)
+	{
+		UHealthComponent* TargetHealth = OwnerHealthComponent ? OwnerHealthComponent.Get() : (GetOwner() ? GetOwner()->FindComponentByClass<UHealthComponent>() : nullptr);
+		for (const FPendingDoTTick& DoTTick : PendingDoTs)
+		{
+			if (!IsValid(this) || !IsValid(TargetHealth) || TargetHealth->IsDead())
+			{
+				break;
+			}
+			if (DoTTick.FinalDamage <= 0.0f)
+			{
+				continue;
+			}
+			const float Applied = TargetHealth->ApplyDamage(DoTTick.FinalDamage);
+			if (Applied > 0.0f && DoTTick.SourceActor.IsValid())
+			{
+				if (const UCombatStatusComponent* SourceStatuses = DoTTick.SourceActor->FindComponentByClass<UCombatStatusComponent>())
+				{
+					const float Lifesteal = SourceStatuses->GetAttackLifestealFraction();
+					if (Lifesteal > 0.0f)
+					{
+						if (UHealthComponent* SourceHealth = DoTTick.SourceActor->FindComponentByClass<UHealthComponent>())
+						{
+							SourceHealth->ApplyHealing(Applied * Lifesteal);
+						}
+					}
+				}
+			}
+		}
 	}
 }

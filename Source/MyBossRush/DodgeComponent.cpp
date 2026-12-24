@@ -11,6 +11,8 @@
 #include "Sound/SoundBase.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 
 UDodgeComponent::UDodgeComponent()
 {
@@ -46,9 +48,41 @@ bool UDodgeComponent::TryDodge()
 	ActiveInvulnerabilityStart = FMath::Max(0.f, InvulnerabilityStart);
 	ActiveInvulnerabilityDuration = FMath::Max(0.f, InvulnerabilityDuration);
 
+	// Resolve dodge direction from live movement intent/velocity FIRST so target-locked facing never hijacks the roll direction.
 	Direction = Character->ConsumeMovementInputVector().GetSafeNormal2D();
-	if (Direction.IsNearlyZero()) Direction = Character->GetLastMovementInputVector().GetSafeNormal2D();
-	if (Direction.IsNearlyZero()) Direction = Character->GetActorForwardVector().GetSafeNormal2D();
+	if (Direction.IsNearlyZero())
+	{
+		if (const APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			const float ForwardAxis = ((PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::Up)) ? 1.0f : 0.0f)
+				- ((PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::Down)) ? 1.0f : 0.0f);
+			const float RightAxis = ((PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) ? 1.0f : 0.0f)
+				- ((PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left)) ? 1.0f : 0.0f);
+			if (!FMath::IsNearlyZero(ForwardAxis) || !FMath::IsNearlyZero(RightAxis))
+			{
+				const FRotator YawRot(0.0f, PC->GetControlRotation().Yaw, 0.0f);
+				const FVector CamFwd = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+				const FVector CamRight = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
+				Direction = (CamFwd * ForwardAxis + CamRight * RightAxis).GetSafeNormal2D();
+			}
+		}
+	}
+	if (Direction.IsNearlyZero() && Character->GetCharacterMovement())
+	{
+		Direction = Character->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+	}
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Character->GetVelocity().GetSafeNormal2D();
+	}
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Character->GetLastMovementInputVector().GetSafeNormal2D();
+	}
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Character->GetActorForwardVector().GetSafeNormal2D();
+	}
 
 	MeshRotation = Character->GetMesh()->GetRelativeRotation();
 	MeshLocation = Character->GetMesh()->GetRelativeLocation();

@@ -1626,6 +1626,46 @@ bool FEncounterSnappyMovementAndTargetFacingTest::RunTest(const FString& Paramet
 	const float PostRollDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(Adv->GetActorRotation().Yaw, ExpectedPostRollYaw));
 	TestTrue(TEXT("Character resumes facing current target after dodge roll"), PostRollDelta < 2.0f);
 
+	// 5. Verify Dodge Roll follows live movement velocity (e.g. strafing -X) even when no AddMovementInput is queued on the dodge frame
+	Dodge->ResetDodge();
+	Adv->ConsumeMovementInputVector();
+	Adv->SetActorLocation(FVector(0.0f, 0.0f, 100.0f));
+	Move->Velocity = FVector(-600.0f, 0.0f, 0.0f);
+	TestTrue(TEXT("Velocity-driven lateral dodge starts while facing boss"), Dodge->TryDodge());
+	const float VelRollDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(Adv->GetActorRotation().Yaw, 180.0f));
+	TestTrue(TEXT("Dodge rolls along live movement velocity (-X), NOT toward targeted boss (+Y)"), VelRollDelta < 2.0f);
+	TickWorld(0.36f);
+	TestTrue(TEXT("Velocity-driven dodge translated along -X"), Adv->GetActorLocation().X < -300.0f);
+
+	// 6. Regression test: Lethal Bleed DoT killing Sevarog while multiple statuses are active must NOT crash UCombatStatusComponent::TickComponent
+	Boss->ResetEncounter(Adv);
+	Boss->SetEncounterActive(false);
+	if (Boss->StatusComponent)
+	{
+		FActiveCombatStatus ExtraBuff;
+		ExtraBuff.StatusId = TEXT("ShacklesPower");
+		ExtraBuff.DisplayName = FText::FromString(TEXT("Shackles +10% DMG"));
+		ExtraBuff.bIsDebuff = false;
+		ExtraBuff.Duration = 60.0f;
+		Boss->StatusComponent->ApplyOrRefreshStatus(ExtraBuff);
+
+		FActiveCombatStatus LethalBleed;
+		LethalBleed.StatusId = TEXT("Rend");
+		LethalBleed.DisplayName = FText::FromString(TEXT("Rend"));
+		LethalBleed.bIsDebuff = true;
+		LethalBleed.bIsBleedDoT = true;
+		LethalBleed.Duration = 1.0f;
+		LethalBleed.DoTTotalDamage = 30.0f;
+		LethalBleed.DoTTickInterval = 0.25f;
+		LethalBleed.SourceActor = Adv;
+		Boss->StatusComponent->ApplyOrRefreshStatus(LethalBleed);
+	}
+	// Bring Sevarog down to 2 HP so the very next Bleed tick deals the killing blow during StatusComponent::TickComponent
+	Boss->Health->ApplyDamage(Boss->Health->CurrentHealth - 2.0f);
+	TickWorld(0.50f);
+	TestTrue(TEXT("Sevarog cleanly killed by Bleed DoT without crashing"), Boss->Health->IsDead());
+	TestFalse(TEXT("All boss statuses cleared on death"), Boss->StatusComponent->HasStatus(TEXT("Rend")) || Boss->StatusComponent->HasStatus(TEXT("ShacklesPower")));
+
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
 	return true;
