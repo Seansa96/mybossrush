@@ -37,7 +37,7 @@ public:
 	float AttackSpeed = 1.0f; // Attacks per second
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AutoAttack", meta = (ClampMin = "0.0", UIMin = "50.0", UIMax = "1000.0"))
-	float AttackRange = 200.0f;
+	float AttackRange = 240.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AutoAttack", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "200.0"))
 	float BaseDamage = 5.0f;

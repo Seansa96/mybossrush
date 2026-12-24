@@ -33,6 +33,7 @@ class MYBOSSRUSH_API AAdventurerCharacter : public AMyBossRushCharacter
 public:
 	AAdventurerCharacter();
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	void UseStrike();
@@ -89,6 +90,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Gear")
 	TObjectPtr<UGearItemDefinition> StartingWeapon;
 
+	/** When true, the character automatically faces their active combat target (independent of camera-relative movement and dodge rolls). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Facing")
+	bool bFaceTargetInCombat = true;
+
+	/** Turn speed (deg/s) toward the current target. Set 0 for instant 1-frame snap. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Facing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "7200.0"))
+	float TargetFacingTurnSpeed = 2400.0f;
+
+	/** Maximum horizontal distance (cm) at which auto-facing tracks the current target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Facing", meta = (ClampMin = "100.0", UIMin = "300.0", UIMax = "5000.0"))
+	float TargetFacingMaxRange = 2500.0f;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -130,6 +143,8 @@ protected:
 
 private:
 	void ApplySwordAttachment();
+	bool ShouldFaceCurrentTarget(AActor*& OutTarget) const;
+	void UpdateTargetFacing(float DeltaSeconds);
 	void UseSlot0() { UseActionSlot(0); }
 	void UseSlot1() { UseActionSlot(1); }
 	void UseSlot2() { UseActionSlot(2); }

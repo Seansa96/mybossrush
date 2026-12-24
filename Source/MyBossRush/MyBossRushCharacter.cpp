@@ -39,20 +39,27 @@ AMyBossRushCharacter::AMyBossRushCharacter()
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
 
-	// Configure character movement (ObstacleAssault snappy ground/jump baseline; still editable in BP_Adventurer -> CharacterMovement)
-	GetCharacterMovement()->bOrientRotationToMovement = true; // Character moves in the direction of input...	
-	GetCharacterMovement()->RotationRate = FRotator(0.0f, 540.0f, 0.0f); // ...at this rotation rate
+	// Configure character movement (WoW-style instant ground turn/stop + committed momentum jumps; editable in BP_Adventurer -> CharacterMovement)
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacterMovement()->RotationRate = FRotator(0.0f, 3600.0f, 0.0f);
 
-	// Note: For faster iteration times these variables, and many more, can be tweaked in the Character Blueprint
-	// instead of recompiling to adjust them
-	GetCharacterMovement()->JumpZVelocity = 600.f;
-	GetCharacterMovement()->GravityScale = 1.5f;
-	GetCharacterMovement()->AirControl = 0.20f;
-	GetCharacterMovement()->FallingLateralFriction = 11.39f;
+	// Instant ground acceleration, zero slide, turn-on-a-dime direction reversals
 	GetCharacterMovement()->MaxWalkSpeed = 600.f;
 	GetCharacterMovement()->MinAnalogWalkSpeed = 20.f;
-	GetCharacterMovement()->BrakingFrictionFactor = 3.5f;
-	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
+	GetCharacterMovement()->MaxAcceleration = 100000.f;
+	GetCharacterMovement()->GroundFriction = 100.f;
+	GetCharacterMovement()->bUseSeparateBrakingFriction = true;
+	GetCharacterMovement()->BrakingFrictionFactor = 10.f;
+	GetCharacterMovement()->BrakingFriction = 100.f;
+	GetCharacterMovement()->BrakingDecelerationWalking = 100000.f;
+
+	// Committed momentum jumps (preserves horizontal takeoff speed with zero mid-air steering)
+	GetCharacterMovement()->JumpZVelocity = 600.f;
+	GetCharacterMovement()->GravityScale = 1.5f;
+	GetCharacterMovement()->AirControl = 0.0f;
+	GetCharacterMovement()->AirControlBoostMultiplier = 0.0f;
+	GetCharacterMovement()->FallingLateralFriction = 0.0f;
+	GetCharacterMovement()->BrakingDecelerationFalling = 0.0f;
 
 	// Create a camera boom (pulls in towards the player if there is a collision)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));

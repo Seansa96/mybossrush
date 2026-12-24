@@ -1542,4 +1542,93 @@ bool FEncounterPresentationLifetimeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterSnappyMovementAndTargetFacingTest, "MyBossRush.Encounter.Movement.SnappyWoWMovementAndTargetFacing", EncounterTests::Flags)
+bool FEncounterSnappyMovementAndTargetFacingTest::RunTest(const FString& Parameters)
+{
+	UClass* AdvBPClass = LoadClass<AAdventurerCharacter>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_Adventurer.BP_Adventurer_C"));
+	UClass* BossBPClass = LoadClass<ATestEncounterBoss>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_SevarogBoss.BP_SevarogBoss_C"));
+	if (!TestNotNull(TEXT("BP_Adventurer loaded"), AdvBPClass) || !TestNotNull(TEXT("BP_SevarogBoss loaded"), BossBPClass))
+	{
+		return false;
+	}
+
+	UWorld::InitializationValues Values;
+	Values.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+	if (!TestNotNull(TEXT("Movement test world created"), World)) return false;
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAdventurerCharacter* Adv = World->SpawnActor<AAdventurerCharacter>(AdvBPClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
+	ATestEncounterBoss* Boss = World->SpawnActor<ATestEncounterBoss>(BossBPClass, FVector(0, 300, 100), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("Adv spawned"), Adv) || !TestNotNull(TEXT("Boss spawned"), Boss))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	Adv->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+	World->GetWorldSettings()->NotifyMatchStarted();
+	Adv->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+
+	UCharacterMovementComponent* Move = Adv->GetCharacterMovement();
+	UAutoAttackComponent* AutoAttack = Adv->FindComponentByClass<UAutoAttackComponent>();
+	UDodgeComponent* Dodge = Adv->FindComponentByClass<UDodgeComponent>();
+	UCombatTargetingComponent* Targeting = Adv->FindComponentByClass<UCombatTargetingComponent>();
+
+	// 1. Verify WoW snappy movement defaults & +20% auto-attack range (240 cm)
+	TestEqual(TEXT("AutoAttackRange increased +20% to 240 cm"), AutoAttack->AttackRange, 240.0f, 0.1f);
+	TestTrue(TEXT("Instant ground acceleration configured"), Move->MaxAcceleration >= 50000.0f);
+	TestTrue(TEXT("Instant ground braking configured"), Move->BrakingDecelerationWalking >= 50000.0f);
+	TestTrue(TEXT("Instant turn-on-a-dime rotation rate configured"), Move->RotationRate.Yaw >= 1800.0f);
+	TestEqual(TEXT("Zero mid-air steering (committed WoW jump)"), Move->AirControl, 0.0f, 0.001f);
+	TestEqual(TEXT("Zero falling lateral friction (preserves jump momentum)"), Move->FallingLateralFriction, 0.0f, 0.001f);
+
+	auto TickWorld = [&](float Seconds)
+	{
+		while (Seconds > KINDA_SMALL_NUMBER)
+		{
+			const float Step = FMath::Min(Seconds, 0.01f);
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, Step);
+			Seconds -= Step;
+		}
+	};
+
+	// 2. Verify automatic combat target facing (Boss sits at +Y -> Yaw ~ +90 deg)
+	Boss->ResetEncounter(Adv);
+	Boss->SetEncounterActive(false);
+	AutoAttack->bCombatEnabled = true;
+	Targeting->SetTarget(Boss);
+	Adv->SetActorRotation(FRotator(0.0f, 0.0f, 0.0f));
+	TickWorld(0.15f);
+	const float FacingBossDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(Adv->GetActorRotation().Yaw, 90.0f));
+	TestTrue(TEXT("Character automatically faces targeted boss (+90 deg)"), FacingBossDelta < 2.0f);
+
+	// 3. Verify Dodge Roll remains completely independent of target facing (-X lateral roll -> Yaw ~ 180 deg)
+	Adv->AddMovementInput(FVector(-1.0f, 0.0f, 0.0f), 1.0f);
+	TestTrue(TEXT("Lateral dodge roll starts"), Dodge->TryDodge());
+	TickWorld(0.15f);
+	TestTrue(TEXT("Still mid-dodge"), Dodge->IsDodging());
+	const float MidRollDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(Adv->GetActorRotation().Yaw, 180.0f));
+	TestTrue(TEXT("Character keeps facing dodge roll direction during roll (independent of target)"), MidRollDelta < 2.0f);
+
+	// 4. After dodge roll finishes, character smoothly returns to facing the target
+	TickWorld(0.35f);
+	TestFalse(TEXT("Dodge finished"), Dodge->IsDodging());
+	const float ExpectedPostRollYaw = (Boss->GetActorLocation() - Adv->GetActorLocation()).Rotation().Yaw;
+	const float PostRollDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(Adv->GetActorRotation().Yaw, ExpectedPostRollYaw));
+	TestTrue(TEXT("Character resumes facing current target after dodge roll"), PostRollDelta < 2.0f);
+
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

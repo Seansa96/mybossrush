@@ -29,12 +29,14 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 
 AAdventurerCharacter::AAdventurerCharacter()
 {
+	PrimaryActorTick.bCanEverTick = true;
 	AutoAttackComponent = CreateDefaultSubobject<UAutoAttackComponent>(TEXT("AutoAttackComponent"));
 	HealthComponent = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
 	ResourceComponent = CreateDefaultSubobject<UResourceComponent>(TEXT("ResourceComponent"));
@@ -73,6 +75,109 @@ void AAdventurerCharacter::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	ApplySwordAttachment();
+}
+
+void AAdventurerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UpdateTargetFacing(DeltaSeconds);
+}
+
+bool AAdventurerCharacter::ShouldFaceCurrentTarget(AActor*& OutTarget) const
+{
+	OutTarget = nullptr;
+	if (!bFaceTargetInCombat || !TargetingComponent)
+	{
+		return false;
+	}
+	if (HealthComponent && HealthComponent->IsDead())
+	{
+		return false;
+	}
+	if (DodgeComponent && DodgeComponent->IsDodging())
+	{
+		return false;
+	}
+	if (const AMyBossRushGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AMyBossRushGameMode>() : nullptr)
+	{
+		// Keep free movement facing in the Lobby (visiting Vendor, etc.); engage target-facing once inside the Arena
+		if (Mode->IsInLobby())
+		{
+			return false;
+		}
+	}
+	else
+	{
+		const bool bCombatActive = (AutoAttackComponent && AutoAttackComponent->bCombatEnabled)
+			|| (AbilityComponent && AbilityComponent->bCombatEnabled);
+		if (!bCombatActive)
+		{
+			return false;
+		}
+	}
+
+	AActor* Target = TargetingComponent->GetCurrentTarget();
+	if (!IsValid(Target))
+	{
+		return false;
+	}
+	if (const UHealthComponent* TargetHealth = Target->FindComponentByClass<UHealthComponent>())
+	{
+		if (TargetHealth->IsDead())
+		{
+			return false;
+		}
+	}
+	if (const ATestEncounterBoss* TargetBoss = Cast<ATestEncounterBoss>(Target))
+	{
+		if (TargetBoss->IsSuspendedInAir())
+		{
+			return false;
+		}
+	}
+	if (TargetFacingMaxRange > 0.0f && FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > TargetFacingMaxRange)
+	{
+		return false;
+	}
+
+	OutTarget = Target;
+	return true;
+}
+
+void AAdventurerCharacter::UpdateTargetFacing(float DeltaSeconds)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp)
+	{
+		return;
+	}
+
+	// Keep Dodge Roll completely independent of target facing
+	if (DodgeComponent && DodgeComponent->IsDodging())
+	{
+		return;
+	}
+
+	AActor* Target = nullptr;
+	if (ShouldFaceCurrentTarget(Target) && IsValid(Target))
+	{
+		MoveComp->bOrientRotationToMovement = false;
+		FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+		ToTarget.Z = 0.0f;
+		if (!ToTarget.IsNearlyZero())
+		{
+			const FRotator CurrentRot = GetActorRotation();
+			const FRotator DesiredRot(CurrentRot.Pitch, ToTarget.Rotation().Yaw, CurrentRot.Roll);
+			const FRotator NewRot = (TargetFacingTurnSpeed <= KINDA_SMALL_NUMBER)
+				? DesiredRot
+				: FMath::RInterpConstantTo(CurrentRot, DesiredRot, DeltaSeconds, TargetFacingTurnSpeed);
+			SetActorRotation(NewRot);
+		}
+	}
+	else
+	{
+		MoveComp->bOrientRotationToMovement = true;
+	}
 }
 
 void AAdventurerCharacter::ApplySwordAttachment()
