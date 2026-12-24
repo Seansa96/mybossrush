@@ -1,0 +1,79 @@
+name: Repo Hygiene & GitHub Size Limits
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check-limits-and-cpp-changes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Enforce GitHub file-size & Unreal artifact limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          WARN_MB=45
+          MAX_MB=90
+          FAILED=0
+
+          echo "### Repository Hygiene Check" >> "$GITHUB_STEP_SUMMARY"
+
+          # 1. Check all tracked files for forbidden Unreal build artifacts or raw archives
+          FORBIDDEN=$(git ls-files | grep -E '^(Binaries|Intermediate|Saved|DerivedDataCache)/|\.(zip|7z|rar|pak|pdb|exe|dll)$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Forbidden build artifact or archive tracked in git:"
+            echo "$FORBIDDEN"
+            echo "- **FAILED:** Forbidden Unreal artifacts or archives are tracked in Git." >> "$GITHUB_STEP_SUMMARY"
+            FAILED=1
+          fi
+
+          # 2. Check changed/added files in this push (or full tree on initial push) for GitHub size limits
+          if git rev-parse HEAD~1 >/dev/null 2>&1; then
+            FILES=$(git diff --name-only --diff-filter=ACM HEAD~1 HEAD)
+          else
+            FILES=$(git ls-files)
+          fi
+
+          TOTAL_BYTES=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            [ ! -f "$f" ] && continue
+            BYTES=$(stat -c%s "$f")
+            TOTAL_BYTES=$((TOTAL_BYTES + BYTES))
+            MB=$((BYTES / 1048576))
+            if [ "$MB" -ge "$MAX_MB" ]; then
+              echo "::error file=$f::File exceeds ${MAX_MB}MB hard limit (${MB}MB): $f"
+              FAILED=1
+            elif [ "$MB" -ge "$WARN_MB" ]; then
+              echo "::warning file=$f::Large file (${MB}MB >= ${WARN_MB}MB): $f"
+            fi
+          done <<< "$FILES"
+
+          TOTAL_MB=$((TOTAL_BYTES / 1048576))
+          echo "Changed/added payload size: ${TOTAL_MB}MB"
+          echo "- Changed/added payload size: **${TOTAL_MB} MB** (limit: 150 MB/push, ${MAX_MB} MB/file)" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$TOTAL_MB" -gt 150 ]; then
+            echo "::error::Push payload (${TOTAL_MB}MB) exceeds 150MB per-push hygiene budget."
+            FAILED=1
+          fi
+
+          # 3. Summarize C++ (.h/.cpp) changes in this push
+          CPP_FILES=$(echo "$FILES" | grep -E '\.(h|cpp|cs)$' || true)
+          if [ -n "$CPP_FILES" ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "#### C++ Files Added / Modified" >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r cf; do
+              [ -z "$cf" ] && continue
+              echo "- \`$cf\`" >> "$GITHUB_STEP_SUMMARY"
+            done <<< "$CPP_FILES"
+          fi
+
+          exit $FAILED

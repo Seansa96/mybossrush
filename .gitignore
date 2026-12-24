@@ -32,3 +32,17 @@ DerivedDataCache/
 
 # Mac/Linux junk
 .DS_Store
+
+# Large downloadable Fab / Unreal Marketplace packs (re-install via Epic Games Launcher; see Docs/Asset_Sources.md)
+Content/ParagonSevarog/
+
+# Generated temp media & raw archives (never push to GitHub)
+__pycache__/
+*.pyc
+*.zip
+*.7z
+*.rar
+*.pak
+*.pdb
+*.exe
+*.dll

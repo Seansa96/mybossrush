@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ResourceComponent.h"
-
+#include "CombatStatusComponent.h"
+#include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
 
 UResourceComponent::UResourceComponent()
@@ -30,6 +31,15 @@ void UResourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	float ManaRegenMultiplier = 1.0f;
+	if (const AActor* Owner = GetOwner())
+	{
+		if (const UCombatStatusComponent* StatusComp = Owner->FindComponentByClass<UCombatStatusComponent>())
+		{
+			ManaRegenMultiplier = StatusComp->GetManaRegenMultiplier();
+		}
+	}
+
 	for (FResourceData& Resource : Resources)
 	{
 		if (!Resource.bRegeneratesAutomatically || Resource.RegenPerSecond <= 0.0f || Resource.CurrentValue >= Resource.MaxValue)
@@ -37,8 +47,9 @@ void UResourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 			continue;
 		}
 
+		const float EffectiveRegen = Resource.RegenPerSecond * (Resource.ResourceType == EResourceType::Mana ? ManaRegenMultiplier : 1.0f);
 		const float OldValue = Resource.CurrentValue;
-		Resource.CurrentValue = FMath::Clamp(Resource.CurrentValue + (Resource.RegenPerSecond * DeltaTime), 0.0f, Resource.MaxValue);
+		Resource.CurrentValue = FMath::Clamp(Resource.CurrentValue + (EffectiveRegen * DeltaTime), 0.0f, Resource.MaxValue);
 		BroadcastResourceChanged(Resource.ResourceType, OldValue, Resource.CurrentValue);
 	}
 }

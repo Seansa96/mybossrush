@@ -30,7 +30,7 @@ void UCombatTargetingComponent::ClearTarget()
 
 AActor* UCombatTargetingComponent::GetCurrentTarget() const
 {
-	return CurrentTarget;
+	return HasValidTarget() ? CurrentTarget.Get() : nullptr;
 }
 
 bool UCombatTargetingComponent::HasValidTarget() const
@@ -46,10 +46,10 @@ bool UCombatTargetingComponent::IsTargetAlive() const
 
 UHealthComponent* UCombatTargetingComponent::GetTargetHealthComponent(AActor* Target) const
 {
-	return Target ? Target->FindComponentByClass<UHealthComponent>() : nullptr;
+	return IsValid(Target) ? Target->FindComponentByClass<UHealthComponent>() : nullptr;
 }
 
 bool UCombatTargetingComponent::IsTargetableActor(AActor* Target) const
 {
-	return Target && Target->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass());
+	return IsValid(Target) && Target->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass());
 }

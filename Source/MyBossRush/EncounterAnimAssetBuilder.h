@@ -1,0 +1,20 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "EncounterAnimAssetBuilder.generated.h"
+
+UCLASS()
+class MYBOSSRUSH_API UEncounterAnimAssetBuilder : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Encounter|Editor")
+	static bool BuildEncounterAnimationAssets();
+
+	UFUNCTION(BlueprintCallable, Category = "Encounter|Editor")
+	static bool BuildEncounterBlueprintAndUIAssets();
+};

@@ -18,10 +18,10 @@ class MYBOSSRUSH_API UHealthComponent : public UActorComponent
 public:
 	UHealthComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "1.0", UIMin = "10.0", UIMax = "5000.0"))
 	float MaxHealth;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5000.0"))
 	float CurrentHealth;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health")

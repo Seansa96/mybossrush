@@ -1,14 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MyBossRushCharacter.h"
+#include "AbilityComponent.h"
+#include "DodgeComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
+#include "UObject/ConstructorHelpers.h"
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -16,6 +23,14 @@
 
 AMyBossRushCharacter::AMyBossRushCharacter()
 {
+	static ConstructorHelpers::FObjectFinder<UInputMappingContext> Mapping(TEXT("/Game/ThirdPerson/Input/IMC_Default"));
+	static ConstructorHelpers::FObjectFinder<UInputAction> MoveInput(TEXT("/Game/ThirdPerson/Input/Actions/IA_Move"));
+	static ConstructorHelpers::FObjectFinder<UInputAction> LookInput(TEXT("/Game/ThirdPerson/Input/Actions/IA_Look"));
+	static ConstructorHelpers::FObjectFinder<UInputAction> JumpInput(TEXT("/Game/ThirdPerson/Input/Actions/IA_Jump"));
+	DefaultMappingContext = Mapping.Object;
+	MoveAction = MoveInput.Object;
+	LookAction = LookInput.Object;
+	JumpAction = JumpInput.Object;
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 		
@@ -81,6 +96,9 @@ void AMyBossRushCharacter::SetupPlayerInputComponent(class UInputComponent* Play
 		//Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AMyBossRushCharacter::Move);
 
+		//Dodging
+		if (DodgeAction) EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Started, this, &AMyBossRushCharacter::Dodge);
+
 		//Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMyBossRushCharacter::Look);
 
@@ -90,6 +108,8 @@ void AMyBossRushCharacter::SetupPlayerInputComponent(class UInputComponent* Play
 
 void AMyBossRushCharacter::Move(const FInputActionValue& Value)
 {
+	if (const UDodgeComponent* Roll = FindComponentByClass<UDodgeComponent>())
+		if (Roll->IsDodging()) return;
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
@@ -124,6 +144,7 @@ void AMyBossRushCharacter::Look(const FInputActionValue& Value)
 	}
 }
 
-
-
-
+void AMyBossRushCharacter::Dodge(const FInputActionValue& Value)
+{
+	if (UDodgeComponent* Roll = FindComponentByClass<UDodgeComponent>()) Roll->TryDodge();
+}

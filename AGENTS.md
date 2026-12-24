@@ -215,6 +215,16 @@ Avoid:
 - Unnecessary framework creation
 - Large inheritance trees
 
+## Editor Tunability & Rapid Feel-Testing Guidelines
+
+Design all gameplay-feel, combat, encounter, and UI features so they can be tuned directly in Unreal Editor without editing or recompiling C++:
+
+- **Expose tuning knobs with sliders:** Put combat, movement, camera, timing, range, cooldown, telegraph, VFX, and boss-pacing numbers in `UPROPERTY(EditAnywhere, BlueprintReadWrite)` with sensible `ClampMin`/`ClampMax` and `UIMin`/`UIMax` slider metadata (or on DataAssets where data-driven).
+- **Expose subcomponents cleanly:** Store Actor subcomponents in `UPROPERTY(VisibleAnywhere, BlueprintReadOnly)` members so every component and its tuning fields appear in the Blueprint Components tree.
+- **Wire Blueprint subclasses into playable maps:** Prefer spawning and referencing Blueprint subclasses (e.g. `BP_Adventurer`, `BP_SevarogBoss`, `BP_EncounterHUD`, `BP_EncounterGameMode`) over hardcoded native C++ classes so Editor tweaks save and take effect immediately on Play.
+- **Keep UI customizable in UMG:** Build HUD and menu widgets as editable UMG Widget Blueprints (`WBP_*`) backed by a C++ `UUserWidget` base class with `BindWidgetOptional` controls, `BlueprintPure` data getters, and editable style properties. Avoid hardcoded C++ Canvas UI except for world-projected overlays or safe fallbacks.
+- **Preserve user edits in setup/builder scripts:** Any Editor automation or asset-builder script should only populate missing defaults and never clobber user-tuned Blueprint properties or custom UMG layouts.
+
 ## Output Requirements
 
 After making changes, provide:
@@ -225,3 +235,11 @@ After making changes, provide:
 - Testing recommendations
 
 Keep explanations concise and actionable.
+
+## Git, Auto-Push & GitHub Data-Limit Guidelines
+
+- **Auto-commit & push after C++ changes:** Whenever a prompt results in modifying or adding any C++ source file (`Source/**/*.h` or `Source/**/*.cpp`), verify the build/tests pass, run `Scripts/CheckGitLimits.ps1`, commit the changes with a clear summary message, and push to `origin main` before concluding the turn (also enforced by the workspace `Stop` hook in `.agents/hooks.json`).
+- **Per-file size ceiling:** Never commit any single file `>= 90 MB` (hard block below GitHub's 100 MB limit); avoid committing files `>= 45 MB` unless strictly necessary.
+- **Per-push size ceiling:** Keep every commit/push under **`150 MB`** total so the repository never approaches GitHub's 2 GB push limit or bloats clone times.
+- **Never commit large Marketplace/Fab asset packs:** Packs over `50 MB` (such as `Content/ParagonSevarog/`) must stay excluded in `.gitignore` and have their free download/re-install steps documented in `Docs/Asset_Sources.md`.
+- **Never commit generated/binary build artifacts:** Keep `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`, and raw archives (`*.zip`, `*.7z`, `*.rar`, `*.pak`, `*.pdb`, `*.exe`, `*.dll`) out of Git (verified locally by `Scripts/CheckGitLimits.ps1` and in CI by `.github/workflows/repo-hygiene.yml`).

@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GearItemDefinition.h"
+#include "MyBossRushCharacter.h"
+#include "AdventurerCharacter.generated.h"
+
+class AEncounterVendorActor;
+class UAutoAttackComponent;
+class UAbilityComponent;
+class UAbilityDefinition;
+class UCombatStatsComponent;
+class UCombatStatusComponent;
+class UCombatTargetingComponent;
+class UDodgeComponent;
+class UEquipmentComponent;
+class UGearItemDefinition;
+class UGoldComponent;
+class UHealthComponent;
+class UInventoryComponent;
+class UResourceComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UWeaponDamageComponent;
+
+UCLASS(config=Game)
+class MYBOSSRUSH_API AAdventurerCharacter : public AMyBossRushCharacter
+{
+	GENERATED_BODY()
+
+public:
+	AAdventurerCharacter();
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	void UseStrike();
+	void UseActionSlot(int32 SlotIndex);
+	void Roll();
+	void Retry();
+	void ToggleInventoryMenu();
+	void ToggleAbilityTreeMenu();
+	void InteractNearby();
+	void CloseAllMenus();
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|Targeting")
+	bool CycleTarget();
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool EquipFromInventory(int32 InventorySlotIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool UnequipToInventory(EGearSlot GearSlot);
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool SellInventoryItem(int32 InventorySlotIndex, int32& OutGoldEarned, FString& OutReason);
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool CanSellGearNow() const;
+
+	UFUNCTION(BlueprintPure, Category = "Vendor")
+	AEncounterVendorActor* FindNearbyVendor() const;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Weapon")
+	TObjectPtr<UStaticMeshComponent> WeaponMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Weapon")
+	TObjectPtr<UStaticMesh> SwordMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Weapon")
+	FName WeaponAttachSocket = TEXT("hand_r");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Weapon")
+	FVector SwordRelativeLocation = FVector(-7.5f, 2.5f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Weapon")
+	FRotator SwordRelativeRotation = FRotator(-12.0f, 0.0f, 0.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Weapon")
+	FVector SwordRelativeScale = FVector(0.85f, 0.85f, 0.85f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Abilities")
+	TObjectPtr<UAbilityDefinition> AdventurerStrikeDefinition;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Abilities")
+	TObjectPtr<UAbilityDefinition> AdventurerFlourishDefinition;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Gear")
+	TObjectPtr<UGearItemDefinition> StartingWeapon;
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAutoAttackComponent> AutoAttackComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAbilityComponent> AbilityComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHealthComponent> HealthComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UResourceComponent> ResourceComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UCombatTargetingComponent> TargetingComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UEquipmentComponent> EquipmentComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UWeaponDamageComponent> WeaponDamageComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UDodgeComponent> DodgeComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInventoryComponent> InventoryComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UGoldComponent> GoldComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UCombatStatsComponent> CombatStatsComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UCombatStatusComponent> CombatStatusComponent;
+
+private:
+	void ApplySwordAttachment();
+	void UseSlot0() { UseActionSlot(0); }
+	void UseSlot1() { UseActionSlot(1); }
+	void UseSlot2() { UseActionSlot(2); }
+	void UseSlot3() { UseActionSlot(3); }
+	void UseSlot4() { UseActionSlot(4); }
+	void UseSlot5() { UseActionSlot(5); }
+	void UseSlot6() { UseActionSlot(6); }
+	void UseSlot7() { UseActionSlot(7); }
+	void HandleCycleTargetInput() { CycleTarget(); }
+};

@@ -1,0 +1,12 @@
+{
+  "auto-push-cpp-changes": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"..\\Scripts\\CheckCppPushHook.ps1\"",
+        "timeout": 15
+      }
+    ]
+  }
+}

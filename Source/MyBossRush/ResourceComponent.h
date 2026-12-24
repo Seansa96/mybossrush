@@ -26,13 +26,13 @@ struct FResourceData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource")
 	EResourceType ResourceType = EResourceType::Mana;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "500.0"))
 	float CurrentValue = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "500.0"))
 	float MaxValue = 100.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "50.0"))
 	float RegenPerSecond = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource")
