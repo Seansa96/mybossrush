@@ -14,6 +14,8 @@ class UAnimMontage;
 class UAnimSequence;
 class UAudioComponent;
 class UCombatStatusComponent;
+class UParticleSystem;
+class UParticleSystemComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class USoundBase;
@@ -293,6 +295,25 @@ public:
 	FVector MeshRelativeScale = FVector(0.85f, 0.85f, 0.85f);
 
 	// Audio
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX")
+	TObjectPtr<UParticleSystem> ConeWindupEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX", meta=(ClampMin="0.01", UIMin="0.05", UIMax="3.0"))
+	float ConeWindupEffectScale = .35f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX", meta=(UIMin="-300.0", UIMax="300.0"))
+	FVector ConeWindupEffectOffset = FVector(0.f, 0.f, 50.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX")
+	FRotator ConeWindupEffectRotation = FRotator::ZeroRotator;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX")
+	TObjectPtr<UParticleSystem> ConeImpactEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX", meta=(ClampMin="0.01", UIMin="0.05", UIMax="3.0"))
+	float ConeImpactEffectScale = .5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX", meta=(ClampMin="0.01", UIMin="0.05", UIMax="3.0"))
+	float ConeImpactEffectDuration = .4f;
+	/** Local offset from the boss's ground position; cosmetic only, never changes cone geometry. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX", meta=(UIMin="-500.0", UIMax="500.0"))
+	FVector ConeImpactEffectOffset = FVector(100.f, 0.f, 5.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cone VFX")
+	FRotator ConeImpactEffectRotation = FRotator::ZeroRotator;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio")
 	TObjectPtr<USoundBase> ConeWindupSound = nullptr;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio", meta=(ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5"))
@@ -365,6 +386,7 @@ private:
 	void ApplyPresentationAssets();
 	void StopAllBossAnimations();
 	void StopWindupSound();
+	void StopConeImpactPresentation();
 	void PlayConeAttackAnimation();
 	void PlayLoopingSequenceOrAnimBP(UAnimSequence* Seq);
 	void TransitionToRecoveryPlayRate();
@@ -375,6 +397,10 @@ private:
 	TObjectPtr<APawn> TargetPlayer;
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> ActiveWindupAudio;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ActiveConeImpactAudio;
+	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> ActiveConeWindupEffect;
+	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> ActiveConeImpactEffect;
+	FTimerHandle ConeImpactEffectTimer;
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<class UCapsuleComponent> Collision;
 

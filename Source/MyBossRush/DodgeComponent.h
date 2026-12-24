@@ -5,6 +5,10 @@
 #include "DodgeComponent.generated.h"
 
 class UAnimMontage;
+class UAudioComponent;
+class UParticleSystem;
+class UParticleSystemComponent;
+class USoundBase;
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class MYBOSSRUSH_API UDodgeComponent : public UActorComponent
@@ -23,6 +27,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Animation", meta=(ClampMin="0.01", UIMin="0.25", UIMax="3.0")) float AnimationPlayRate = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Animation", meta=(ClampMin="0.0", UIMin="0.0", UIMax="0.5")) float RollBlendOutTime = .10f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dodge") int32 CurrentCharges = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Audio") TObjectPtr<USoundBase> RollSound;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Audio", meta=(ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5")) float RollSoundVolume = .6f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|Audio", meta=(ClampMin="0.25", ClampMax="3.0", UIMin="0.5", UIMax="2.0")) float RollSoundPitch = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|VFX") TObjectPtr<UParticleSystem> RollEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|VFX", meta=(ClampMin="0.01", UIMin="0.05", UIMax="3.0")) float RollEffectScale = .35f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|VFX", meta=(ClampMin="0.01", UIMin="0.05", UIMax="1.0")) float RollEffectDuration = .15f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|VFX", meta=(UIMin="-200.0", UIMax="200.0")) FVector RollEffectOffset = FVector(0.f, 0.f, -88.f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dodge|VFX") FRotator RollEffectRotation = FRotator::ZeroRotator;
 	UFUNCTION(BlueprintCallable, Category="Dodge") bool TryDodge();
 	UFUNCTION(BlueprintCallable, Category="Dodge") void ResetDodge();
 	UFUNCTION(BlueprintPure, Category="Dodge") bool IsDodging() const { return bDodging; }
@@ -41,5 +53,8 @@ private:
 	FRotator MeshRotation = FRotator::ZeroRotator;
 	FVector MeshLocation = FVector::ZeroVector;
 	FVector RollAxis = FVector::RightVector;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ActiveRollAudio;
+	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> ActiveRollEffect;
+	void StopRollPresentation();
 	void FinishDodge(bool bImmediateStop = false);
 };
