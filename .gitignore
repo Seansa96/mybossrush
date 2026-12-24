@@ -36,6 +36,13 @@ DerivedDataCache/
 # Large downloadable Fab / Unreal Marketplace packs (re-install via Epic Games Launcher; see Docs/Asset_Sources.md)
 Content/ParagonSevarog/
 
+# External libraries and audition imports are reproducible, local-only assets.
+AssetLibrary/
+Content/PrivateReference/
+Content/ThirdParty/WoW/
+Content/ThirdParty/FreePacks/
+Content/Audio/Combat/FreePackAudition/
+
 # Generated temp media & raw archives (never push to GitHub)
 __pycache__/
 *.pyc

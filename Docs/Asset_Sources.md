@@ -1,6 +1,6 @@
 # Third-Party Asset Sources & Audition Record
 
-All third-party originals are stored in separate folders under `Content/ThirdParty/` and `Content/ParagonSevarog/`. Existing project template assets (`ABP_Quinn`, `ABP_Manny`, `SKM_Quinn`, `ThirdPersonMap`) are preserved unmodified.
+Imported third-party originals are stored in separate folders under `Content/ThirdParty/` and `Content/ParagonSevarog/`. Download archives, new sound packs, and private references live outside Git in `D:\GameAssetLibrary`. Existing project template assets (`ABP_Quinn`, `ABP_Manny`, `SKM_Quinn`, `ThirdPersonMap`) are preserved unmodified.
 
 ## 1. Player Weapon — Medieval Knight Arming Sword
 
@@ -42,3 +42,55 @@ All third-party originals are stored in separate folders under `Content/ThirdPar
   - Originals: `Content/ParagonSevarog/` (untouched)
   - Project Boss AnimBP & Montage: `Content/Animations/Boss/ABP_SevarogBoss`, `Content/Animations/Boss/AM_SevarogConeAttack`
 - **Audition Result**: Passed. `Ultimate_Swing_120fps` (`2.633s`, 120fps source, impact at `t = 0.755s`) plays at `AttackImpactTime / WindupDuration` (`~0.63x` for `1.2s` windup) so the colossal hammer smash aligns with the 100% windup bar and ground cone impact, then accelerates cleanly to `>= 1.0x` to finish recovery within `RecoveryDuration` (`2.0s`).
+
+## 4. External Combat Sound and VFX Library
+
+The asset library is `D:\GameAssetLibrary`. The focused `WireFreeCombatPresentation.py` installer wires this selection into a compiled encounter without invoking the general map/UI/audio-generation builder. Imports and Blueprint changes are validated in an ignored disposable project, while the primary workspace's binary assets remain owned by Antigravity. See [Free_Combat_Presentation.md](Free_Combat_Presentation.md) for deployment, preservation rules, tuning, and testing. Human listening/visual-scale approval remains required.
+
+### Licensed sound sources
+
+- [800 Free Game Sound Effects by UntamedPixels](https://untamedpixels.itch.io/gamesoundeffects): free CC0 collection. Original source credits are in the downloaded `Files/LICENSES.txt`; retained alongside the shortlist. Sword, movement, and boss sound candidates come from this collection.
+- [Basic Spell Impacts by lentikula](https://lentikula.itch.io/freecc0-basic-spell-impacts-sfx): 20 CC0 elemental spell impacts (48 kHz, 24-bit WAV), retained as future-class alternatives rather than adding elemental magic to the physical Strike.
+- Both archives, extracted files, and source-page snapshots live under `Licensed/Audio/`. `Licenses/AudioPacks.json` records archive hashes and URLs. These packs are outside Git.
+
+### Current shortlist
+
+`Selections/MyBossRush/CombatAssets.json` records exact source filenames, hashes, target properties, and timing. The nine staged WAVs total approximately 1 MB and remain external until auditioned. No new audio was synthesized.
+
+| Action | Sound candidates | VFX candidates |
+| --- | --- | --- |
+| Sword auto-attack | `SFX_AutoAttack_Swing`, `SFX_AutoAttack_Hit` | Existing StarterContent `P_Sparks` |
+| Adventurer's Strike | `SFX_AdventurersStrike_Swing`, `SFX_AdventurersStrike_Hit` | Sevarog `P_Sevarog_Melee_SucessfulImpact`, audition at small scale |
+| Dodge | `SFX_Dodge_Movement`; optional `SFX_Dodge_Whoosh_Alternate` | Sevarog `P_Sevarog_Relentless_Dustkick`, brief ground burst |
+| Cone windup | `SFX_Boss_ConeWindup` | Sevarog `P_UltActivate`, attached boss/hammer audition |
+| Cone impact | `SFX_Boss_ConeImpact`; `SFX_Boss_PlayerHit` only on confirmed hit | Sevarog `P_UltMeshArc_Expanding`, cosmetic only |
+
+Technical checks confirm all selected WAVs decode as stereo 48 kHz, have nonzero duration, and have peaks below 0 dBFS. This does not establish perceptual quality or absence of clipping in the original recordings. The windup source is quiet (about -25 dBFS peak); adjust per-cue gain during audition. Do not change system volume to compensate. Hit cues should fire at existing gameplay contact resolution, not montage start; dodge should sound only on successful activation.
+
+The existing Paragon pack has been copied to `Licensed/VFX/ParagonSevarog/Content/ParagonSevarog` with all 1,071 files (approximately 1.45 GB decimal) and donor folder paths intact. Restore that entire folder at `Content/ParagonSevarog`, or reacquire the free pack through the Fab listing in section 3 / Epic Launcher Library, selecting this UE 5.2 project. Do not import loose `.uasset` files, flatten paths, or copy particle files without dependencies. `P_Sparks` comes from the project's existing Starter Content, not the Sevarog backup. Preview donor particles in-editor before adoption: attachments, orientation, scale, looping, and bounds can require project-specific setup. Preserve the precise cone ground warning; an expanding mesh arc must never imply a different hit area.
+
+### Recreate and audition
+
+Run from the `MyBossRush-codex` worktree in PowerShell:
+
+```powershell
+./Scripts/SetupAssetLibrary.ps1 -IncludeWoWTools
+./Scripts/ExportWoWCombatReferences.ps1 -CreateWavPreviews
+./Scripts/SelectCombatAssets.ps1
+```
+
+The first script requests the normal free itch.io download links (no purchase or account required at setup time), retains notices, and stores the packs on D:. The third copies missing Sevarog backup files without mirroring, deleting, or overwriting existing files. Restore a fresh folder if the donor version changes; it is not an automatic version synchronizer.
+
+For a manual audition, import only `Selections/MyBossRush/Audio/*.wav` into `/Game/Audio/Combat/FreePackAudition` as **new** SoundWave assets. The focused installer automates that import and one-time migration of stock presentation references; custom references and subsequent editor edits are preserved. It also populates the new dedicated dodge and cone effect hooks. Preview the particle paths from the JSON in the source project. No animation timing, damage logic, map, or shared UMG layout is modified. Coordinate real Blueprint asset updates in the primary worktree with its owner.
+
+Check repeated auto-attacks for fatiguing transients, Strike for a distinct readable contact, dodge at its 0.35-second duration, and boss windup/impact at the current 1.2-second windup. Test successful dodge, player hit, interrupted windup, death/reset, and rapid rematches for stale sounds or lingering particles. Stop looped donor effects explicitly when integrating them.
+
+### Private WoW reference experiment
+
+Local source: `D:\Program Files(x86)\World of Warcraft`, product `wow_classic`, build `3.4.3.52237`. [Official CASCExplorer/CASCConsole release source](https://github.com/WoW-Tools/CASCExplorer) and the [public filename index](https://github.com/wowdev/wow-listfile) are retained under `Tools/`. The exporter uses local-storage mode and an exact 18-file allowlist, not a bulk export. All 18 exported successfully; their original paths and SHA-256 hashes are recorded in `PrivateReference/WoW/ExportManifest.json`.
+
+The nine combat sounds cover weapon whooshes, one-handed sword hits, Cleave, and Whirlwind. Nine raw VFX files cover Cleave, Warrior Shockwave, shockwave textures, and dust. WAV preview copies are under `PrivateReference/WoW/Audio`. Raw `.m2`, `.skin`, and `.blp` files are reference material only: dependencies are incomplete, textures have not been converted, and these are not usable Unreal particle systems. No music, dialogue, encryption workaround, missing-content reconstruction, or gameplay integration is included. Private export does not establish redistribution permission; these assets stay separate from licensed selections and must not enter Git or a distributed build.
+
+### Git policy
+
+Keep the entire D: library external. `.gitignore` additionally excludes local `AssetLibrary/`, `Content/PrivateReference/`, `Content/ThirdParty/WoW/`, `Content/ThirdParty/FreePacks/`, and `Content/Audio/Combat/FreePackAudition/`, alongside the existing Sevarog and archive exclusions. Only source scripts, documentation, and ignore rules are intended for Git. Run `Scripts/CheckGitLimits.ps1` before committing any future imports. Ignore rules do not untrack files already committed; review staged changes before pushing.

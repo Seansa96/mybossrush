@@ -23,6 +23,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
+#include "Particles/ParticleSystemComponent.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 ATestEncounterBoss::ATestEncounterBoss()
@@ -111,6 +113,7 @@ void ATestEncounterBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATestEncounterBoss::CleanupSpawnedEncounterActors()
 {
+	StopConeImpactPresentation();
 	for (const TWeakObjectPtr<AShacklesRunestoneActor>& WeakStone : ActiveRunestones)
 	{
 		if (AShacklesRunestoneActor* Stone = WeakStone.Get())
@@ -356,11 +359,22 @@ void ATestEncounterBoss::ApplyPresentationAssets()
 
 void ATestEncounterBoss::StopWindupSound()
 {
+	if (IsValid(ActiveConeWindupEffect)) ActiveConeWindupEffect->DestroyComponent();
+	ActiveConeWindupEffect = nullptr;
 	if (ActiveWindupAudio)
 	{
 		ActiveWindupAudio->Stop();
 		ActiveWindupAudio = nullptr;
 	}
+}
+
+void ATestEncounterBoss::StopConeImpactPresentation()
+{
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ConeImpactEffectTimer);
+	if (IsValid(ActiveConeImpactEffect)) ActiveConeImpactEffect->DestroyComponent();
+	if (IsValid(ActiveConeImpactAudio)) ActiveConeImpactAudio->Stop();
+	ActiveConeImpactEffect = nullptr;
+	ActiveConeImpactAudio = nullptr;
 }
 
 void ATestEncounterBoss::StopAllBossAnimations()
@@ -703,6 +717,12 @@ void ATestEncounterBoss::BeginWindup()
 	++TotalConesStarted;
 	PlayConeAttackAnimation();
 	StopWindupSound();
+	if (ConeWindupEffect)
+	{
+		ActiveConeWindupEffect = UGameplayStatics::SpawnEmitterAttached(ConeWindupEffect, RootComponent, NAME_None,
+			ConeWindupEffectOffset, ConeWindupEffectRotation, FVector(FMath::Max(.01f, ConeWindupEffectScale)),
+			EAttachLocation::KeepRelativeOffset, true);
+	}
 	if (ConeWindupSound && GetWorld())
 	{
 		const float DurationScale = bScaleWindupSoundToDuration
@@ -1068,9 +1088,23 @@ bool ATestEncounterBoss::IsInsideCone(const FVector& WorldPosition) const
 void ATestEncounterBoss::HitPlayer()
 {
 	StopWindupSound();
+	StopConeImpactPresentation();
+	if (ConeImpactEffect && GetWorld())
+	{
+		const FTransform GroundTransform(GetActorRotation(), FVector(GetActorLocation().X, GetActorLocation().Y, GroundZ));
+		ActiveConeImpactEffect = UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), ConeImpactEffect,
+			GroundTransform.TransformPosition(ConeImpactEffectOffset),
+			(GetActorQuat() * ConeImpactEffectRotation.Quaternion()).Rotator(), FVector(FMath::Max(.01f, ConeImpactEffectScale)), true);
+		GetWorld()->GetTimerManager().SetTimer(ConeImpactEffectTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (IsValid(ActiveConeImpactEffect)) ActiveConeImpactEffect->DestroyComponent();
+			ActiveConeImpactEffect = nullptr;
+		}), FMath::Max(.01f, ConeImpactEffectDuration), false);
+	}
 	if (ConeImpactSound && GetWorld())
 	{
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), ConeImpactSound, GetActorLocation(), ConeImpactSoundVolume, FMath::Clamp(ConeImpactSoundPitch, 0.25f, 3.0f));
+		ActiveConeImpactAudio = UGameplayStatics::SpawnSoundAtLocation(GetWorld(), ConeImpactSound, GetActorLocation(), FRotator::ZeroRotator,
+			ConeImpactSoundVolume, FMath::Clamp(ConeImpactSoundPitch, 0.25f, 3.0f));
 	}
 	if (!IsValid(TargetPlayer)) return;
 	auto* PlayerHealth = TargetPlayer->FindComponentByClass<UHealthComponent>();

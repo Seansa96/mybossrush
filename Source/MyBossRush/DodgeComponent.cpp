@@ -4,6 +4,10 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Particles/ParticleSystemComponent.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -24,6 +28,7 @@ void UDodgeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		FinishDodge(true);
 	}
+	StopRollPresentation();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -66,12 +71,35 @@ bool UDodgeComponent::TryDodge()
 		const float Rate = (MontageLen / FMath::Max(.01f, AnimationDuration)) * FMath::Max(.01f, AnimationPlayRate);
 		Character->PlayAnimMontage(RollMontage, Rate);
 	}
+	StopRollPresentation();
+	if (RollSound)
+	{
+		ActiveRollAudio = UGameplayStatics::SpawnSoundAttached(RollSound, Character->GetRootComponent(), NAME_None,
+			FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true,
+			FMath::Max(0.f, RollSoundVolume), FMath::Clamp(RollSoundPitch, .25f, 3.f));
+	}
+	if (RollEffect)
+	{
+		// Leave dust at the takeoff point rather than dragging a looping trail through the arena.
+		ActiveRollEffect = UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), RollEffect,
+			Character->GetActorTransform().TransformPosition(RollEffectOffset),
+			(Direction.Rotation().Quaternion() * RollEffectRotation.Quaternion()).Rotator(), FVector(FMath::Max(.01f, RollEffectScale)), true);
+	}
 	return true;
+}
+
+void UDodgeComponent::StopRollPresentation()
+{
+	if (IsValid(ActiveRollAudio)) ActiveRollAudio->Stop();
+	if (IsValid(ActiveRollEffect)) ActiveRollEffect->DestroyComponent();
+	ActiveRollAudio = nullptr;
+	ActiveRollEffect = nullptr;
 }
 
 void UDodgeComponent::FinishDodge(bool bImmediateStop)
 {
 	bDodging = false;
+	StopRollPresentation();
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
 	{
 		if (USkeletalMeshComponent* Mesh = Character->GetMesh())
@@ -101,6 +129,7 @@ void UDodgeComponent::FinishDodge(bool bImmediateStop)
 
 void UDodgeComponent::ResetDodge()
 {
+	StopRollPresentation();
 	if (bDodging) FinishDodge(true);
 	else if (RollMontage)
 	{
@@ -153,6 +182,10 @@ void UDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	if (!Character || (Health && Health->IsDead())) { FinishDodge(true); return; }
 	const float Previous = Elapsed;
 	Elapsed = FMath::Min(ActiveDuration, Elapsed + DeltaTime);
+	if (IsValid(ActiveRollEffect) && Elapsed >= FMath::Max(.01f, RollEffectDuration))
+	{
+		ActiveRollEffect->DeactivateSystem();
+	}
 	// Integrate an ease-out displacement curve, independent of frame rate.
 	const float A = Previous / ActiveDuration, B = Elapsed / ActiveDuration;
 	const float Fraction = (2.f * B - B * B) - (2.f * A - A * A);

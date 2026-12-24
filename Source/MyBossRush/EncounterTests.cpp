@@ -66,11 +66,11 @@ struct FFixture
 		return Component;
 	}
 
-	bool Initialize(FAutomationTestBase& Test)
+	bool Initialize(FAutomationTestBase& Test, bool bEnableFX = false)
 	{
 		UWorld::InitializationValues Values;
 		Values.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false)
-			.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
+			.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(bEnableFX);
 		World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true,
 			ERHIFeatureLevel::Num, &Values);
 		if (!Test.TestNotNull(TEXT("Isolated world created"), World)) return false;
@@ -1460,6 +1460,75 @@ bool FEncounterSevarogBossMechanicsTest::RunTest(const FString& Parameters)
 
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterPresentationLifetimeTest, "MyBossRush.Encounter.VFX.DodgeAndConeLifetimePreserveTiming", EncounterTests::Flags | EAutomationTestFlags::NonNullRHI)
+bool FEncounterPresentationLifetimeTest::RunTest(const FString& Parameters)
+{
+	EncounterTests::FFixture F;
+	if (!F.Initialize(*this, true)) return false;
+	UParticleSystem* Loop = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Sparks.P_Sparks"));
+	if (!TestNotNull(TEXT("Looping test emitter available"), Loop)) return false;
+	auto CountEmitters = [&](bool bOnlyActive)
+	{
+		int32 Count = 0;
+		for (TObjectIterator<UParticleSystemComponent> It; It; ++It)
+		{
+			if (IsValid(*It) && It->GetWorld() == F.World && It->IsRegistered() && It->Template == Loop &&
+				(!bOnlyActive || !It->bWasDeactivated)) ++Count;
+		}
+		return Count;
+	};
+	F.Boss->bEnableMovement = false;
+	F.Boss->bEnableTeleportForCone = false;
+	F.Boss->bEnableSoulBoltCast = false;
+	F.Boss->bEnableGrandCataclysm = false;
+	F.Boss->bEnableShacklesOfNight = false;
+	F.Boss->bEnableShadowLaser = false;
+	F.Dodge->RollEffect = Loop;
+	F.Dodge->RollEffectDuration = .04f;
+	F.Dodge->Distance = 0.f;
+	TestTrue(TEXT("Dodge with optional effect starts"), F.Dodge->TryDodge());
+	TestEqual(TEXT("Exactly one takeoff effect"), CountEmitters(false), 1);
+	TestFalse(TEXT("Rejected repeated input does not restart presentation"), F.Dodge->TryDodge());
+	TestEqual(TEXT("Rejected input spawns no extra effect"), CountEmitters(false), 1);
+	F.Advance(.08f);
+	TestEqual(TEXT("Dodge loop deactivated after cosmetic lifetime"), CountEmitters(true), 0);
+	TestTrue(TEXT("Short effect does not shorten dodge lockout"), F.Dodge->IsDodging());
+	TestTrue(TEXT("Short effect does not shorten immunity"), F.Dodge->IsInvulnerable());
+	F.Dodge->ResetDodge();
+	TestEqual(TEXT("Reset removes remaining dodge particles"), CountEmitters(false), 0);
+	TestTrue(TEXT("Dodge can restart after reset"), F.Dodge->TryDodge());
+	F.Health->ApplyDamage(1000.f);
+	F.Advance(.01f);
+	TestEqual(TEXT("Player death cleans dodge presentation"), CountEmitters(false), 0);
+	F.Health->ResetHealth();
+	F.Dodge->ResetDodge();
+
+	F.Boss->ConeWindupEffect = Loop;
+	F.Boss->ConeImpactEffect = Loop;
+	F.Boss->ConeImpactEffectDuration = .1f;
+	F.Boss->ResetEncounter(F.Player);
+	F.Boss->SetEncounterActive(true);
+	TestEqual(TEXT("Cone windup effect starts once"), CountEmitters(false), 1);
+	F.Advance(F.Boss->WindupDuration - .02f);
+	TestEqual(TEXT("Presentation does not apply early cone damage"), F.Health->CurrentHealth, 100.f);
+	F.Advance(.04f);
+	TestEqual(TEXT("Cone damage remains at original resolution time"), F.Health->CurrentHealth, 100.f - F.Boss->ConeDamage);
+	TestEqual(TEXT("Windup replaced by one impact emitter"), CountEmitters(false), 1);
+	F.Advance(.12f);
+	TestEqual(TEXT("Impact loop destroyed after its cosmetic lifetime"), CountEmitters(false), 0);
+	F.Boss->ResetEncounter(F.Player);
+	F.Boss->SetEncounterActive(true);
+	TestEqual(TEXT("Next attempt has one fresh windup"), CountEmitters(false), 1);
+	F.Boss->SetEncounterActive(false);
+	TestEqual(TEXT("Encounter stop cleans windup"), CountEmitters(false), 0);
+	F.Boss->SetEncounterActive(true);
+	F.Advance(F.Boss->WindupDuration + .02f);
+	F.Boss->ResetEncounter(F.Player);
+	F.Advance(.15f);
+	TestEqual(TEXT("Reset cancels impact timer and removes its emitter"), CountEmitters(false), 0);
 	return true;
 }
 
