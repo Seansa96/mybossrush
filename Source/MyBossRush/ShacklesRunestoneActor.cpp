@@ -53,6 +53,11 @@ AShacklesRunestoneActor::AShacklesRunestoneActor()
 void AShacklesRunestoneActor::BeginPlay()
 {
 	Super::BeginPlay();
+	if (StoneMesh && VisualMesh)
+	{
+		StoneMesh->SetStaticMesh(VisualMesh);
+		StoneMesh->SetRelativeTransform(VisualTransform);
+	}
 	if (Health)
 	{
 		Health->OnHealthComponentDepleted.AddUniqueDynamic(this, &AShacklesRunestoneActor::HandleRunestoneDepleted);
@@ -63,6 +68,16 @@ void AShacklesRunestoneActor::BeginPlay()
 		{
 			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.32f, 0.06f, 0.55f, 1.0f));
 		}
+	}
+}
+
+void AShacklesRunestoneActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (StoneMesh && VisualMesh)
+	{
+		StoneMesh->SetStaticMesh(VisualMesh);
+		StoneMesh->SetRelativeTransform(VisualTransform);
 	}
 }
 

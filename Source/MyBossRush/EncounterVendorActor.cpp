@@ -54,6 +54,7 @@ AEncounterVendorActor::AEncounterVendorActor()
 void AEncounterVendorActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	ApplyVisual();
 	if (InteractSphere)
 	{
 		InteractSphere->SetSphereRadius(InteractRadius);
@@ -61,6 +62,22 @@ void AEncounterVendorActor::OnConstruction(const FTransform& Transform)
 	if (OverheadLabel)
 	{
 		OverheadLabel->SetText(FText::FromString(FString::Printf(TEXT("%s [E]"), *VendorName.ToString())));
+	}
+}
+
+void AEncounterVendorActor::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyVisual();
+}
+
+void AEncounterVendorActor::ApplyVisual()
+{
+	if (VendorMesh && VisualMesh)
+	{
+		VendorMesh->SetStaticMesh(VisualMesh);
+		VendorMesh->SetRelativeTransform(VisualTransform);
+		VendorMesh->EmptyOverrideMaterials();
 	}
 }
 

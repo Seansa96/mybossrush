@@ -1,5 +1,9 @@
 # Courtyard Preview
 
+The Codex launcher checks its source-commit stamp, icon assets and compiled module before playing. A stale copy automatically runs BuildScripts/RefreshPreview.ps1, which builds, syncs binaries, imports missing approved icon textures and reapplies presentation installers without overwriting the map. Close an existing preview before refreshing. Run BuildScripts/VerifyPreview.py in a fresh Unreal process to verify saved icons, persistent vendor/runestone visual overrides and boss effects.
+
+Vendor and runestone visuals are stored as actor-level VisualMesh/VisualTransform properties and applied during construction and BeginPlay. Earlier component-only installer changes did not persist after reopening; an installer success message was insufficient verification.
+
 Verified archive SHA-256: `921F3F73927BB23106CAE34BC21D5AB4B033A9FC120475E96F714A406E3169DF`. Setup retains the publisher page and the pack's included license. Only selected environment assets are imported; large source archives remain external and preview binaries remain under ignored `Saved/`.
 
 ```powershell

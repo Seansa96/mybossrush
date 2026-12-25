@@ -113,6 +113,8 @@ void ATestEncounterBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATestEncounterBoss::CleanupSpawnedEncounterActors()
 {
+	for (auto& Effect : SpellEffects) if (Effect.Particle.IsValid()) Effect.Particle->DestroyComponent();
+	SpellEffects.Reset();
 	StopConeImpactPresentation();
 	for (const TWeakObjectPtr<AShacklesRunestoneActor>& WeakStone : ActiveRunestones)
 	{
@@ -357,8 +359,23 @@ void ATestEncounterBoss::ApplyPresentationAssets()
 	}
 }
 
+void ATestEncounterBoss::SpawnSpellEffect(const FSevarogEffectStyle& Style, AActor* At, bool bChannel)
+{
+	if (!Style.Particle || !IsValid(At) || !GetWorld()) return;
+	auto* Effect = bChannel
+		? UGameplayStatics::SpawnEmitterAttached(Style.Particle, At->GetRootComponent(), NAME_None,
+			Style.Offset, FRotator::ZeroRotator, FVector(FMath::Max(.01f,Style.Scale)), EAttachLocation::KeepRelativeOffset, true)
+		: UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), Style.Particle, At->GetActorLocation()+Style.Offset,
+			FRotator::ZeroRotator, FVector(FMath::Max(.01f,Style.Scale)), true);
+	if (!Effect) return;
+	if (bChannel) SpellChannel = Effect;
+	else SpellEffects.Add({Effect,GetWorld()->GetTimeSeconds()+FMath::Max(.05f,Style.Lifetime)});
+}
+
 void ATestEncounterBoss::StopWindupSound()
 {
+	if (SpellChannel.IsValid()) SpellChannel->DestroyComponent();
+	SpellChannel.Reset();
 	if (IsValid(ActiveConeWindupEffect)) ActiveConeWindupEffect->DestroyComponent();
 	ActiveConeWindupEffect = nullptr;
 	if (ActiveWindupAudio)
@@ -749,10 +766,11 @@ void ATestEncounterBoss::BeginSoulBoltCast()
 	bPlayingMoveAnim = false;
 	if (ChannelAnimation) PlayLoopingSequenceOrAnimBP(ChannelAnimation);
 	StopWindupSound();
+	SpawnSpellEffect(SoulCastEffect, this, true);
 	if (SoulBoltCastSound && GetWorld())
 	{
 		const float DurationScale = bScaleWindupSoundToDuration
-			? FMath::Clamp(2.0f / FMath::Max(0.2f, SoulBoltCastDuration), 0.4f, 2.5f)
+			? FMath::Clamp(SoulBoltCastSound->GetDuration() / FMath::Max(0.2f, SoulBoltCastDuration), 0.1f, 4.f)
 			: 1.0f;
 		ActiveWindupAudio = UGameplayStatics::SpawnSoundAttached(
 			SoulBoltCastSound, RootComponent, NAME_None, FVector::ZeroVector,
@@ -770,9 +788,10 @@ void ATestEncounterBoss::BeginGrandCataclysm()
 	if (ChannelAnimation) PlayLoopingSequenceOrAnimBP(ChannelAnimation);
 	StopWindupSound();
 	UpdateCataclysmHazeVisuals(true, 0.0f);
+	SpawnSpellEffect(CataclysmChannelEffect, this, true);
 	if (CataclysmChannelSound && GetWorld())
 	{
-		const float Pitch = FMath::Clamp(5.0f / FMath::Max(0.5f, CataclysmChannelDuration), 0.4f, 2.5f);
+		const float Pitch = FMath::Clamp(CataclysmChannelSound->GetDuration() / FMath::Max(0.5f, CataclysmChannelDuration), 0.1f, 4.f);
 		ActiveWindupAudio = UGameplayStatics::SpawnSoundAttached(
 			CataclysmChannelSound, RootComponent, NAME_None, FVector::ZeroVector,
 			EAttachLocation::KeepRelativeOffset, true, 0.95f, Pitch);
@@ -846,6 +865,7 @@ void ATestEncounterBoss::BeginShacklesOfNight()
 
 void ATestEncounterBoss::FireShacklesPulse()
 {
+	SpawnSpellEffect(ShacklesPulseEffect, this);
 	++ShacklesDamageStacks;
 
 	if (StatusComponent)
@@ -1134,6 +1154,7 @@ void ATestEncounterBoss::HitPlayer()
 void ATestEncounterBoss::ResolveSoulBolt()
 {
 	StopWindupSound();
+	if (IsValid(TargetPlayer)) SpawnSpellEffect(SoulImpactEffect, TargetPlayer);
 	if (SoulBoltImpactSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), SoulBoltImpactSound, GetActorLocation(), ConeImpactSoundVolume, 1.15f);
@@ -1159,6 +1180,7 @@ void ATestEncounterBoss::ResolveGrandCataclysm()
 {
 	StopWindupSound();
 	UpdateCataclysmHazeVisuals(false, 0.0f);
+	SpawnSpellEffect(CataclysmBlastEffect, this);
 	if (CataclysmBlastSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), CataclysmBlastSound, GetActorLocation(), 1.0f, 1.0f);
@@ -1262,6 +1284,14 @@ void ATestEncounterBoss::UpdateMovementTowardPlayer(float DeltaSeconds)
 void ATestEncounterBoss::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	for (int32 I=SpellEffects.Num()-1; I>=0; --I)
+	{
+		if (!SpellEffects[I].Particle.IsValid() || GetWorld()->GetTimeSeconds() >= SpellEffects[I].End)
+		{
+			if (SpellEffects[I].Particle.IsValid()) SpellEffects[I].Particle->DestroyComponent();
+			SpellEffects.RemoveAtSwap(I);
+		}
+	}
 	if (Health->IsDead())
 	{
 		SetEncounterActive(false);

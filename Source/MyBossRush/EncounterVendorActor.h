@@ -12,6 +12,7 @@ class UCapsuleComponent;
 class UGearItemDefinition;
 class USphereComponent;
 class UStaticMeshComponent;
+class UStaticMesh;
 class UTextRenderComponent;
 
 USTRUCT(BlueprintType)
@@ -86,6 +87,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor")
 	TObjectPtr<UStaticMeshComponent> VendorMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Appearance") TObjectPtr<UStaticMesh> VisualMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Appearance") FTransform VisualTransform;
+	virtual void BeginPlay() override;
+	void ApplyVisual();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor")
 	TObjectPtr<USphereComponent> InteractSphere;
