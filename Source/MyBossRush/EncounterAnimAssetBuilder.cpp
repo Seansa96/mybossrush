@@ -39,6 +39,8 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
@@ -245,6 +247,111 @@ UAnimGraphNode_Root* ClearAnimGraphKeepRoot(UAnimationGraph* AnimGraph)
 }
 }
 #endif // WITH_EDITOR
+
+bool UEncounterAnimAssetBuilder::BuildSwordPreview()
+{
+#if WITH_EDITOR
+	const FString Path = TEXT("/Game/Animations/Adventurer");
+	UAnimSequence* Source = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Animations/Adventurer/Retargeted/RTG_Sword_Regular_A.RTG_Sword_Regular_A"));
+	if (!Source) return false;
+	const FString Name = TEXT("A_OpenArc");
+	if (FPackageName::DoesPackageExist(Path / Name)) return false;
+	UAnimSequence* Cut = DuplicateObject<UAnimSequence>(Source, CreatePackage(*(Path / Name)), *Name);
+	Cut->SetFlags(RF_Public | RF_Standalone);
+	FAssetRegistryModule::AssetCreated(Cut);
+	const IAnimationDataModel* Model = Source->GetDataModel();
+	auto& Controller = Cut->GetController();
+	const auto& Ref = Source->GetSkeleton()->GetReferenceSkeleton();
+	TArray<FName> Names;
+	Model->GetBoneTrackNames(Names);
+	Controller.OpenBracket(FText::FromString(TEXT("Sword stance")), false);
+	bool Ok = true;
+	for (FName Bone : { FName("thigh_l"), FName("thigh_r"), FName("upperarm_l"), FName("spine_01") })
+	{
+		if (!Names.Contains(Bone)) { Ok = false; break; }
+		const FString Label = Bone.ToString();
+		const bool Leg = Label.StartsWith(TEXT("thigh"));
+		const double Side = Label.EndsWith(TEXT("_l")) ? -1. : 1.;
+		TArray<FVector> P,S;
+		TArray<FQuat> R;
+		for (int32 I=0; I<Model->GetNumberOfKeys(); ++I)
+		{
+			const FFrameNumber Frame(I);
+			FTransform Local = Model->GetBoneTrackTransform(Bone, Frame);
+			FTransform Parent = FTransform::Identity;
+			for (int32 J=Ref.GetParentIndex(Ref.FindBoneIndex(Bone)); J>=0; J=Ref.GetParentIndex(J))
+			{
+				const FName N = Ref.GetBoneName(J);
+				Parent = Parent * (Names.Contains(N) ? Model->GetBoneTrackTransform(N, Frame) : Ref.GetRefBonePose()[J]);
+			}
+			// Quinn faces +Y in mesh space. Spread from the hip and shoulder, not the wrists.
+			const double T = double(I)/(Model->GetNumberOfKeys()-1);
+			const double Load = FMath::Sin(PI * FMath::Min(1., T/.56));
+			if (Bone == FName("spine_01"))
+			{
+				Local.AddToTranslation(Parent.InverseTransformVector(FVector(0,0,3.2*Load - 1.6*FMath::Sin(PI*T))));
+				const FQuat Twist(FVector::UpVector, -.22*Load);
+				Local.SetRotation(Parent.GetRotation().Inverse()*Twist*Parent.GetRotation()*Local.GetRotation());
+			}
+			else
+			{
+				const double Degrees = Leg ? 6. : (Side < 0 ? 19. : 5.+12.*Load);
+				const FQuat Open(FVector::RightVector, FMath::DegreesToRadians(-Side*Degrees));
+				Local.SetRotation(Parent.GetRotation().Inverse()*Open*Parent.GetRotation()*Local.GetRotation());
+			}
+			P.Add(Local.GetTranslation()); R.Add(Local.GetRotation().GetNormalized()); S.Add(Local.GetScale3D());
+		}
+		Ok &= Controller.SetBoneTrackKeys(Bone,P,R,S,false);
+	}
+	// Open the elbow first, then steer the entire chain. Keep the authored wrist and grip.
+	const FName Arm("upperarm_r"), Fore("lowerarm_r"), Hand("hand_r");
+	if (Ok && Names.Contains(Arm) && Names.Contains(Fore) && Names.Contains(Hand))
+	{
+		TArray<FVector> AP, AS, FP, FS;
+		TArray<FQuat> AR, FR;
+		const auto* Pose = Cut->GetDataModel();
+		for (int32 I=0; I<Model->GetNumberOfKeys(); ++I)
+		{
+			const FFrameNumber Frame(I);
+			FTransform Parent = FTransform::Identity;
+			for (int32 J=Ref.GetParentIndex(Ref.FindBoneIndex(Arm)); J>=0; J=Ref.GetParentIndex(J))
+			{
+				const FName N = Ref.GetBoneName(J);
+				Parent = Parent * (Names.Contains(N) ? Pose->GetBoneTrackTransform(N, Frame) : Ref.GetRefBonePose()[J]);
+			}
+			FTransform A = Model->GetBoneTrackTransform(Arm, Frame);
+			FTransform F = Model->GetBoneTrackTransform(Fore, Frame);
+			const FVector Wrist = Model->GetBoneTrackTransform(Hand, Frame).GetTranslation();
+			const double T = double(I)/(Model->GetNumberOfKeys()-1);
+			const double Weight = FMath::SmoothStep(0., .28, T) * (1.-FMath::SmoothStep(.76, 1., T));
+			const double Sweep = FMath::SmoothStep(.34, .78, T);
+			const FVector Upper = F.GetTranslation();
+			const FVector Lower = F.TransformVector(Wrist);
+			const FQuat Extend = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(
+				Lower.GetSafeNormal(), Upper.GetSafeNormal()), Weight * (.48 + .34*Sweep));
+			F.SetRotation((Extend * F.GetRotation()).GetNormalized());
+			const FVector Reach = (A * Parent).TransformVector(F.TransformPosition(Wrist));
+			// Mesh faces +Y; the right shoulder is on -X. Sweep out, forward, then across.
+			const FVector Aim(-.95 + 1.47*Sweep, .36 + .68*Sweep, .67 - 1.02*Sweep);
+			const FQuat Turn = FQuat::Slerp(FQuat::Identity,
+				FQuat::FindBetweenNormals(Reach.GetSafeNormal(), Aim.GetSafeNormal()), Weight*.85);
+			A.SetRotation((Parent.GetRotation().Inverse()*Turn*Parent.GetRotation()*A.GetRotation()).GetNormalized());
+			AP.Add(A.GetTranslation()); AR.Add(A.GetRotation()); AS.Add(A.GetScale3D());
+			FP.Add(F.GetTranslation()); FR.Add(F.GetRotation()); FS.Add(F.GetScale3D());
+			if (I==7 || I==8) UE_LOG(LogTemp, Display, TEXT("Arc frame %d shoulder to wrist: %s"), I, *Turn.RotateVector(Reach).ToString());
+		}
+		Ok &= Controller.SetBoneTrackKeys(Arm,AP,AR,AS,false);
+		Ok &= Controller.SetBoneTrackKeys(Fore,FP,FR,FS,false);
+	}
+	else Ok = false;
+	Controller.CloseBracket(false);
+	if (!Ok || !SaveAssetPackage(Cut)) return false;
+	return BuildMontageAsset(Path,TEXT("AM_OpenArc"),Source->GetSkeleton(),Cut,TEXT("UpperBody"),0,0,.12f,.14f)
+		&& BuildMontageAsset(Path,TEXT("AM_OpenArcPlanted"),Source->GetSkeleton(),Cut,TEXT("DefaultSlot"),0,0,.12f,.14f);
+#else
+	return false;
+#endif
+}
 
 bool UEncounterAnimAssetBuilder::BuildEncounterAnimationAssets()
 {

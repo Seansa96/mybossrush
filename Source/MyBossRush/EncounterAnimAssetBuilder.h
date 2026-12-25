@@ -12,6 +12,8 @@ class MYBOSSRUSH_API UEncounterAnimAssetBuilder : public UBlueprintFunctionLibra
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(BlueprintCallable, Category="Encounter|Editor")
+	static bool BuildSwordPreview();
 	UFUNCTION(BlueprintCallable, Category = "Encounter|Editor")
 	static bool BuildEncounterAnimationAssets();
 

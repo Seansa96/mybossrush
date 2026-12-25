@@ -28,7 +28,15 @@ UAutoAttackComponent::UAutoAttackComponent()
 
 void UAutoAttackComponent::BeginPlay()
 {
+#if WITH_EDITOR
+	FParse::Value(FCommandLine::Get(), TEXT("PreviewAutoSpeed="), PreviewSpeed);
+#endif
 	Super::BeginPlay();
+	if (AttackMontage && AttackMontage->GetName() == TEXT("AM_AutoAttack"))
+	{
+		MovingCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArc.AM_OpenArc"), nullptr, LOAD_NoWarn);
+		PlantedCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArcPlanted.AM_OpenArcPlanted"), nullptr, LOAD_NoWarn);
+	}
 
 	if (AActor* Owner = GetOwner())
 	{
@@ -128,6 +136,15 @@ float UAutoAttackComponent::AdvanceCadencePitchOffset()
 
 void UAutoAttackComponent::StopAttackMontage(float BlendOutTime)
 {
+	bPreparingCut = false;
+	RecoveryStart = 0.f;
+	if (ActiveCut)
+	{
+		if (ACharacter* Owner = Cast<ACharacter>(GetOwner()))
+			if (UAnimInstance* Anim = Owner->GetMesh()->GetAnimInstance())
+				Anim->Montage_Stop(BlendOutTime, ActiveCut);
+		ActiveCut = nullptr;
+	}
 	if (!AttackMontage) return;
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
 	{
@@ -169,16 +186,102 @@ void UAutoAttackComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 			AttackSpeedMultiplier *= Statuses->GetAttackSpeedMultiplier();
 		}
 	}
-	const float EffectiveSpeed = FMath::Max(0.1f, AttackSpeed * AttackSpeedMultiplier);
+	const float EffectiveSpeed = FMath::Max(0.1f, AttackSpeed * AttackSpeedMultiplier * PreviewSpeed);
 	const float AttackInterval = 1.0f / EffectiveSpeed;
-
+	if (MovingCut && PlantedCut) UpdateCut(AttackInterval);
+	// Legacy and custom montages retain their authored timing.
+	else if (RecoveryStart > 0.f && AttackMontage)
+	{
+		ACharacter* Character = Cast<ACharacter>(GetOwner());
+		UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		if (!Anim || !Anim->Montage_IsPlaying(AttackMontage)) RecoveryStart = 0.f;
+		else if (Anim->Montage_GetPosition(AttackMontage) >= RecoveryStart)
+		{
+			Anim->Montage_SetPlayRate(AttackMontage, RecoveryRate);
+			RecoveryStart = 0.f;
+		}
+	}
 	if (TimeSinceLastAttack >= AttackInterval)
 	{
-		TryPerformAutoAttack();
+		TryPerformAutoAttack(EffectiveSpeed);
 	}
 }
 
-void UAutoAttackComponent::TryPerformAutoAttack()
+void UAutoAttackComponent::UpdateCut(float Interval)
+{
+	ACharacter* Owner = Cast<ACharacter>(GetOwner());
+	UAnimInstance* Anim = Owner && Owner->GetMesh() ? Owner->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim) return;
+	const auto* Dodge = Owner->FindComponentByClass<UDodgeComponent>();
+	const auto* Ability = Owner->FindComponentByClass<UAbilityComponent>();
+	const bool Busy = (Dodge && Dodge->IsDodging()) || (Ability && Ability->IsPlayingAbilityMontage());
+	const bool Moving = Owner->GetVelocity().SizeSquared() > 25.;
+	if (ActiveCut && !Anim->Montage_IsPlaying(ActiveCut))
+	{
+		ActiveCut = nullptr;
+		bPreparingCut = false;
+	}
+	if (Busy) return;
+	if (ActiveCut == PlantedCut && Moving)
+	{
+		const float Position = Anim->Montage_GetPosition(ActiveCut);
+		const float Rate = Anim->Montage_GetPlayRate(ActiveCut);
+		Anim->Montage_Play(MovingCut, Rate, EMontagePlayReturnType::MontageLength, Position);
+		ActiveCut = MovingCut;
+	}
+	const float Remaining = Interval - TimeSinceLastAttack;
+	if (ActiveCut && !bPreparingCut)
+	{
+		const float Pose = Anim->Montage_GetPosition(ActiveCut);
+		if (Pose < .25f && TimeSinceLastAttack < ContactTime)
+		{
+			const float Left = ContactTime - TimeSinceLastAttack;
+			const float Rate = Left > .11f && Pose < .15f ? (.15f - Pose) / (Left - .09f) : (.25f - Pose) / Left;
+			Anim->Montage_SetPlayRate(ActiveCut, FMath::Clamp(Rate, .1f, 2.f));
+			return;
+		}
+		if (Pose < .25f + MinimumFollowThrough)
+		{
+			if (Pose >= .25f) Anim->Montage_SetPlayRate(ActiveCut, .5f);
+			return;
+		}
+		Anim->Montage_SetPlayRate(ActiveCut, RecoveryRate);
+	}
+	// Anticipation is cosmetic: no resource, target or damage commitment until the usual swing.
+	if (!TargetingComponent || !TargetingComponent->IsTargetAlive() ||
+		!TargetingComponent->GetCurrentTarget() || Owner->GetDistanceTo(TargetingComponent->GetCurrentTarget()) > AttackRange)
+	{
+		if (bPreparingCut) StopAttackMontage(.1f);
+		return;
+	}
+	const float Lead = FMath::Min(AnticipationLead, FMath::Max(0.f, Interval - ContactTime - .23f));
+	if (Remaining > Lead)
+	{
+		if (bPreparingCut) StopAttackMontage(.1f);
+		return;
+	}
+	if (!bPreparingCut)
+	{
+		ActiveCut = Moving ? MovingCut : PlantedCut;
+		FAlphaBlendArgs Blend;
+		Blend.BlendOption = EAlphaBlendOption::CubicInOut;
+		Blend.BlendTime = SwingBlendIn + Lead * .45f;
+		Anim->Montage_PlayWithBlendIn(ActiveCut, Blend, 1.f);
+		bPreparingCut = true;
+	}
+	// Ease through the first 150 ms of source motion, then snap through the contact pose.
+	const float Pose = Anim->Montage_GetPosition(ActiveCut);
+	const float UntilHit = FMath::Max(.01f, Remaining + ContactTime);
+	const float Rate = UntilHit > .11f && Pose < .15f ? (.15f - Pose) / (UntilHit - .09f) : (.25f - Pose) / UntilHit;
+	Anim->Montage_SetPlayRate(ActiveCut, FMath::Clamp(Rate, .1f, 2.f));
+	if (Remaining <= 0.f)
+	{
+		bPreparingCut = false;
+		RecoveryRate = FMath::Clamp(ReturnSpeed / Interval, .25f, MaxRecoveryMultiplier);
+	}
+}
+
+void UAutoAttackComponent::TryPerformAutoAttack(float EffectiveSpeed)
 {
 	if (!TargetingComponent || !TargetingComponent->HasValidTarget() || !TargetingComponent->IsTargetAlive())
 	{
@@ -223,7 +326,7 @@ void UAutoAttackComponent::TryPerformAutoAttack()
 
 	// Visual priority: full-body dodge > Strike > auto-attack.
 	// Skipping or interrupting the montage never cancels the mechanically scheduled hit.
-	if (AttackMontage)
+	if (AttackMontage && !(MovingCut && PlantedCut))
 	{
 		const UDodgeComponent* Dodge = Owner->FindComponentByClass<UDodgeComponent>();
 		const UAbilityComponent* Ability = Owner->FindComponentByClass<UAbilityComponent>();
@@ -232,7 +335,20 @@ void UAutoAttackComponent::TryPerformAutoAttack()
 		{
 			if (ACharacter* Character = Cast<ACharacter>(Owner))
 			{
-				Character->PlayAnimMontage(AttackMontage, FMath::Max(0.1f, MontagePlayRate));
+				UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+				const float Rate = FMath::Max(.1f, MontagePlayRate);
+				const float ContactPose = FMath::Max(0.f, ContactTime) * Rate;
+				// At extreme haste, let the current cut finish instead of looping its anticipation.
+				if (Anim && (!Anim->Montage_IsPlaying(AttackMontage) ||
+					Anim->Montage_GetPosition(AttackMontage) >= ContactPose + MinimumFollowThrough * Rate))
+				{
+					FAlphaBlendArgs Blend;
+					Blend.BlendOption = EAlphaBlendOption::CubicInOut;
+					Blend.BlendTime = FMath::Clamp(SwingBlendIn / FMath::Sqrt(FMath::Max(1.f, EffectiveSpeed)), .0f, ContactTime);
+					Anim->Montage_PlayWithBlendIn(AttackMontage, Blend, Rate);
+					RecoveryStart = ContactPose;
+					RecoveryRate = Rate * FMath::Clamp(FMath::Sqrt(EffectiveSpeed), 1.f, FMath::Max(1.f, MaxRecoveryMultiplier));
+				}
 			}
 		}
 	}

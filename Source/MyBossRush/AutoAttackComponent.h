@@ -51,6 +51,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation", meta = (ClampMin = "0.1", UIMin = "0.25", UIMax = "3.0"))
 	float MontagePlayRate = 1.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Auto Attack|Animation", meta=(ClampMin="0", UIMin="0", UIMax="0.15"))
+	float SwingBlendIn = .075f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Auto Attack|Animation", meta=(ClampMin="1", UIMin="1", UIMax="3"))
+	float MaxRecoveryMultiplier = 1.65f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Auto Attack|Animation", meta=(ClampMin="0", UIMin="0", UIMax="0.15"))
+	float MinimumFollowThrough = .055f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
 	TObjectPtr<UParticleSystem> HitImpactEffect = nullptr;
 
@@ -130,7 +139,19 @@ private:
 	void HandleOwnerDeath(UHealthComponent* DeadHealth);
 
 	float AdvanceCadencePitchOffset();
-	void TryPerformAutoAttack();
+	void TryPerformAutoAttack(float EffectiveSpeed);
+	float RecoveryRate = 1.f;
+	float RecoveryStart = 0.f;
+	float PreviewSpeed = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Auto Attack|Animation", meta=(AllowPrivateAccess="true", ClampMin="0", UIMin="0", UIMax=".4"))
+	float AnticipationLead = .24f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Auto Attack|Animation", meta=(AllowPrivateAccess="true", ClampMin=".25", UIMin=".3", UIMax="1.5"))
+	float ReturnSpeed = .48f;
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> MovingCut;
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> PlantedCut;
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> ActiveCut;
+	bool bPreparingCut = false;
+	void UpdateCut(float Interval);
 	void ResolvePendingHit(int32 HitId);
 	void ApplyCapturedHit(AActor* CapturedTarget, float Damage, float Range, float CadencePitchOffset);
 	void StopActiveImpactEmitters();
