@@ -7,11 +7,11 @@ Source and installers live on `codex`. The primary workspace's Blueprint/UMG ass
 After merging, close Unreal Editor and run from the primary project:
 
 ```powershell
-./Scripts/SetupCommerceIcons.ps1
-./Scripts/BuildEncounter.cmd
+./BuildScripts/SetupCommerceIcons.ps1
+./BuildScripts/BuildEncounter.cmd
 $root = (Get-Location).Path.Replace('\', '/')
 & 'C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/UnrealEditor-Cmd.exe' `
-    "$root/MyBossRush.uproject" "-ExecutePythonScript=$root/Scripts/InstallCommerceUI.py" `
+    "$root/MyBossRush.uproject" "-ExecutePythonScript=$root/BuildScripts/InstallCommerceUI.py" `
     -Unattended -nop4 -nosplash -NullRHI -nosound
 ```
 
@@ -57,6 +57,6 @@ Run `Automation RunTests MyBossRush` with a real renderer (e.g. `-RenderOffscree
 
 `MyBossRush.Commerce.UI.RenderedMenusAndTooltip` writes actual UMG screenshots under `Saved/Automation/CommercePreviews`: vendor at 960x540, 1280x720 and 1920x1080, inventory, abilities, buyback and an ability tooltip. Inspect icon anchoring, wrapped labels, footer separation and tooltip readability. Manual playtest: buy an item, sell it from each UI, reopen Buyback, restart the game, recover it, then test a full bag and insufficient gold. Confirm the locked ability description appears on hover without becoming inline text.
 
-`Scripts/tests/VerifyCommerceUI.py` is a preservation probe for the disposable `FreePresentationVerification` project only; it deliberately changes and restores an icon/style setting and must not be run against the primary user-authored project.
+`BuildScripts/tests/VerifyCommerceUI.py` is a preservation probe for the disposable `FreePresentationVerification` project only; it deliberately changes and restores an icon/style setting and must not be run against the primary user-authored project.
 
 Changed source: `EncounterVendorActor.h/.cpp`, `VendorBuybackSaveGame.h`, `AdventurerCharacter.cpp`, `MenuEntryWidget.h/.cpp`, the three menu widget headers/implementations, `AbilityDefinition.h`, `GearItemDefinition.h`, `EncounterHUDWidget.h/.cpp`, `EncounterAnimAssetBuilder.h/.cpp`, `EncounterTests.cpp`, and `CommerceTests.cpp`. Setup/import scripts and source/license documentation accompany them. No combat rules or primary binary assets are changed in this source commit.

@@ -2,7 +2,7 @@
 
 ## Launch
 
-Open `MyBossRush.uproject` in Unreal Engine 5.2.1, open `/Game/Testing/Encounter`, and press Play. `Scripts/PlayEncounter.cmd` launches the same arena as a standalone game through the installed editor. A compiled Development Editor build is required; this is not a packaged executable.
+Open `MyBossRush.uproject` in Unreal Engine 5.2.1, open `/Game/Testing/Encounter`, and press Play. `UserScripts/PlayEncounter.cmd` launches the same arena as a standalone game through the installed editor. A compiled Development Editor build is required; this is not a packaged executable.
 
 ## Controls
 

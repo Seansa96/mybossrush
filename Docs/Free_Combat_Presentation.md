@@ -7,10 +7,10 @@ Implementation is on the `codex` branch. Per AGENTS.md, the primary workspace's 
 After merging the source changes, the primary-workspace owner should close Unreal Editor, build, then run this focused installer against the real project:
 
 ```powershell
-./Scripts/BuildEncounter.cmd
+./BuildScripts/BuildEncounter.cmd
 $editor = 'C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $project = (Join-Path (Get-Location) 'MyBossRush.uproject').Replace('\', '/')
-$script = (Join-Path (Get-Location) 'Scripts/WireFreeCombatPresentation.py').Replace('\', '/')
+$script = (Join-Path (Get-Location) 'BuildScripts/WireFreeCombatPresentation.py').Replace('\', '/')
 & $editor $project "-ExecutePythonScript=$script" -Unattended -nop4 -nosplash -NullRHI -nosound
 ```
 
@@ -48,7 +48,7 @@ The windup source's peak is approximately -25 dBFS. First import applies +19 dB 
 
 ## Verification and Feel Test
 
-Run the pure Python migration policy tests with `python -m unittest discover -s Scripts/tests -v`. `Scripts/tests/VerifyFreeCombatPresentation.py` is an Unreal script for disposable projects only: it reloads persisted defaults, checks wiring, tests intentional clears/custom gain across another install, and verifies gameplay tuning is unchanged. Do not run it against user-authored production assets, because its preservation probes deliberately edit and restore properties.
+Run the pure Python migration policy tests with `python -m unittest discover -s BuildScripts/tests -v`. `BuildScripts/tests/VerifyFreeCombatPresentation.py` is an Unreal script for disposable projects only: it reloads persisted defaults, checks wiring, tests intentional clears/custom gain across another install, and verifies gameplay tuning is unchanged. Do not run it against user-authored production assets, because its preservation probes deliberately edit and restore properties.
 
 Run `MyBossRush.Encounter` automation after the installer. The regression `MyBossRush.Encounter.VFX.DodgeAndConeLifetimePreserveTiming` exercises rejected dodge input, dust lifetime, reset/death cleanup, cone windup/contact timing, impact lifetime, and canceled reset timers using a looping test emitter. It is marked NonNullRHI: use a renderer (e.g. `-RenderOffscreen`), not `-NullRHI`, to exercise actual particles. Existing tests cover committed Strike across dodge, auto-attack cadence, queues, invulnerability, and retries.
 

@@ -1,6 +1,6 @@
 # Sevarog Presentation Audition
 
-Source/scripts are on codex. Authored Blueprint, mesh/material and audio changes are validated only in the ignored preview project. Main is not changed. After merging, Antigravity should build and run `Scripts/InstallSevarogPresentation.py` through UnrealEditor-Cmd's `-ExecutePythonScript` against the real project. Do not run the general encounter builder. The installer requires the existing Sevarog pack, Courtyard wall_pillar import and licensed audio library.
+Source/scripts are on codex. Authored Blueprint, mesh/material and audio changes are validated only in the ignored preview project. Main is not changed. After merging, Antigravity should build and run `BuildScripts/InstallSevarogPresentation.py` through UnrealEditor-Cmd's `-ExecutePythonScript` against the real project. Do not run the general encounter builder. The installer requires the existing Sevarog pack, Courtyard wall_pillar import and licensed audio library.
 
 ## Sources
 
@@ -23,4 +23,4 @@ Sound references remain editable on the boss Blueprint. Rising Soul Bolt and Cat
 
 Build passed and all 19 MyBossRush.Encounter tests passed in the disposable preview (eight tests retained particle warnings). The preview animation folder was synced to include current locomotion assets before the final run. Visual sizing and subjective audio character are not established by these tests.
 
-Use Scripts/PreviewCourtyard.cmd. Check Soul Bolt interruption, Cataclysm channel and blast, pulses during Shackles, runestone death, player death and quick rematches. Check several viewing angles for donor effects obscuring telegraphs. Adjust size/offset/volume in Editor. Audio selections require a listening pass; this installer does not establish that they satisfy the desired sinister character.
+Use UserScripts/PreviewCourtyard.cmd. Check Soul Bolt interruption, Cataclysm channel and blast, pulses during Shackles, runestone death, player death and quick rematches. Check several viewing angles for donor effects obscuring telegraphs. Adjust size/offset/volume in Editor. Audio selections require a listening pass; this installer does not establish that they satisfy the desired sinister character.

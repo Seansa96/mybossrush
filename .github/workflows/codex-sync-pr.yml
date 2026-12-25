@@ -91,7 +91,7 @@ jobs:
             echo ""
             echo "### Pre-Merge Verification Checklist (Local UE 5.2)"
             echo "- [ ] \`Repo Hygiene & GitHub Size Limits\` CI check passed"
-            echo "- [ ] Merged/rebased locally and compiled with \`Scripts/BuildEncounter.cmd\`"
+            echo "- [ ] Merged/rebased locally and compiled with \`BuildScripts/BuildEncounter.cmd\`"
             echo "- [ ] Passed \`Automation RunTests MyBossRush; Quit\`"
           } > pr_body.md
 

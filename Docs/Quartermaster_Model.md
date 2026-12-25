@@ -6,10 +6,10 @@ This is a static textured model, not rigged or animated. Its integrated cobblest
 
 ## Install
 
-1. Run Scripts/SetupMerchant.ps1.
-2. Run Blender 3.4 in background mode with --python Scripts/PrepareMerchant.py. This converts a copy to FBX and extracts original textures on D:; it never edits the GLB.
-3. Run Scripts/InstallMerchant.py through UnrealEditor-Cmd -ExecutePythonScript against Saved/FreePresentationVerification/MyBossRush.uproject first.
-4. Confirm MERCHANT_INSTALLED in the log and launch Scripts/PreviewCourtyard.cmd.
+1. Run BuildScripts/SetupMerchant.ps1.
+2. Run Blender 3.4 in background mode with --python BuildScripts/PrepareMerchant.py. This converts a copy to FBX and extracts original textures on D:; it never edits the GLB.
+3. Run BuildScripts/InstallMerchant.py through UnrealEditor-Cmd -ExecutePythonScript against Saved/FreePresentationVerification/MyBossRush.uproject first.
+4. Confirm MERCHANT_INSTALLED in the log and launch UserScripts/PreviewCourtyard.cmd.
 
 Import destination: /Game/Characters/Quartermaster, excluded from Git. The installer builds a material from the supplied diffuse/normal/ORM maps and updates BP_EncounterVendor only when it still uses an engine primitive. It clears old placeholder material overrides but retains the native capsule and interaction sphere. Later custom models and transforms are not replaced.
 

@@ -28,7 +28,7 @@ try:
     layout_paths = [project / 'Content/UI' / (name + '.uasset') for name in
                     ['WBP_MenuEntry', 'WBP_VendorMenu_Grid', 'WBP_InventoryMenu_Icons', 'WBP_AbilityTree_Icons']]
     hashes = [hashlib.sha256(path.read_bytes()).digest() for path in layout_paths]
-    spec = importlib.util.spec_from_file_location('commerce_installer', source_project / 'Scripts/InstallCommerceUI.py')
+    spec = importlib.util.spec_from_file_location('commerce_installer', source_project / 'BuildScripts/InstallCommerceUI.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert strike.get_editor_property('icon') is None, 'Intentional icon clear was overwritten'

@@ -7,11 +7,11 @@ Source changes live on `codex`; merge into the primary project through Antigravi
 Close the Editor and build after merging, then run:
 
 ```powershell
-./Scripts/BuildEncounter.cmd
-./Scripts/SetupPlayerHurtAudio.ps1
+./BuildScripts/BuildEncounter.cmd
+./BuildScripts/SetupPlayerHurtAudio.ps1
 $editor = 'C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $project = (Join-Path (Get-Location) 'MyBossRush.uproject').Replace('\', '/')
-$script = (Join-Path (Get-Location) 'Scripts/InstallPlayerHurtAudio.py').Replace('\', '/')
+$script = (Join-Path (Get-Location) 'BuildScripts/InstallPlayerHurtAudio.py').Replace('\', '/')
 & $editor $project "-ExecutePythonScript=$script" -Unattended -nop4 -nosplash -NullRHI -nosound
 ```
 

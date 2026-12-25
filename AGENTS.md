@@ -238,11 +238,11 @@ Keep explanations concise and actionable.
 
 ## Git, Auto-Push & GitHub Data-Limit Guidelines
 
-- **Auto-commit & push after C++ changes:** Whenever a prompt results in modifying or adding any C++ source file (`Source/**/*.h` or `Source/**/*.cpp`), verify the build/tests pass, run `Scripts/CheckGitLimits.ps1`, commit the changes with a clear summary message, and push to `origin main` before concluding the turn (also enforced by the workspace `Stop` hook in `.agents/hooks.json`).
+- **Auto-commit & push after C++ changes:** Whenever a prompt results in modifying or adding any C++ source file (`Source/**/*.h` or `Source/**/*.cpp`), verify the build/tests pass, run `BuildScripts/CheckGitLimits.ps1`, commit the changes with a clear summary message, and push to `origin main` before concluding the turn (also enforced by the workspace `Stop` hook in `.agents/hooks.json`).
 - **Per-file size ceiling:** Never commit any single file `>= 90 MB` (hard block below GitHub's 100 MB limit); avoid committing files `>= 45 MB` unless strictly necessary.
 - **Per-push size ceiling:** Keep every commit/push under **`150 MB`** total so the repository never approaches GitHub's 2 GB push limit or bloats clone times.
 - **Never commit large Marketplace/Fab asset packs:** Packs over `50 MB` (such as `Content/ParagonSevarog/`) must stay excluded in `.gitignore` and have their free download/re-install steps documented in `Docs/Asset_Sources.md`.
-- **Never commit generated/binary build artifacts:** Keep `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`, and raw archives (`*.zip`, `*.7z`, `*.rar`, `*.pak`, `*.pdb`, `*.exe`, `*.dll`) out of Git (verified locally by `Scripts/CheckGitLimits.ps1` and in CI by `.github/workflows/repo-hygiene.yml`).
+- **Never commit generated/binary build artifacts:** Keep `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`, and raw archives (`*.zip`, `*.7z`, `*.rar`, `*.pak`, `*.pdb`, `*.exe`, `*.dll`) out of Git (verified locally by `BuildScripts/CheckGitLimits.ps1` and in CI by `.github/workflows/repo-hygiene.yml`).
 - **Parallel agent branching (`main` vs `codex`):**
   - Antigravity works on `main` in the primary workspace (`MyBossRush/`).
   - Codex works on `codex` in its isolated git worktree (`../MyBossRush-codex/`).

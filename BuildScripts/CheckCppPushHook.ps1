@@ -36,7 +36,7 @@ try {
     if ($hasDirtyCpp -or $hasUnpushedCpp) {
         $result = @{
             decision = 'continue'
-            reason   = "Uncommitted or unpushed C++ (.h/.cpp) changes were detected on branch '$branch'. Run Scripts/CheckGitLimits.ps1 to verify GitHub size limits, then commit and push to origin $branch before finishing."
+            reason   = "Uncommitted or unpushed C++ (.h/.cpp) changes were detected on branch '$branch'. Run BuildScripts/CheckGitLimits.ps1 to verify GitHub size limits, then commit and push to origin $branch before finishing."
         } | ConvertTo-Json -Compress
         Write-Output $result
         exit 0
