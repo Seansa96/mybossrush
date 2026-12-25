@@ -13,7 +13,7 @@
 
 ### Verification
 
-- **Build**: UE 5.2.1 `MyBossRushEditor Win64 Development` compiled cleanly via `Scripts/BuildEncounter.cmd`.
+- **Build**: UE 5.2.1 `MyBossRushEditor Win64 Development` compiled cleanly via `BuildScripts/BuildEncounter.cmd`.
 - **Automated Tests (`EncounterTests.cpp`)**: All **10/10** `MyBossRush.Encounter` tests pass (`Saved/Automation/index.html` and `index.json`), covering:
   - Dodge charges, timing, distance, recharge, blocking wall, and directional forward/backward/lateral alignment.
   - Latest-input ability queue across dodge/GCD and revalidation on target/mana/death failure.
@@ -28,9 +28,9 @@
 
 - **C++**: `MyBossRush.Build.cs`, `AbilityDefinition.h`, `AbilityComponent.h/.cpp`, `AutoAttackComponent.h/.cpp`, `DodgeComponent.h/.cpp`, `AdventurerCharacter.h/.cpp`, `MyBossRushCharacter.cpp`, `TestEncounterBoss.h/.cpp`, `MyBossRushGameMode.cpp`, `EncounterHUD.cpp`, `EncounterTests.cpp`, `EncounterAnimAssetBuilder.h/.cpp`.
 - **Assets**: `Content/ThirdParty/MirZAD_ArmingSword/*`, `Content/ThirdParty/Quaternius_UAL/*`, `Content/ParagonSevarog/*`, `Content/Animations/Adventurer/*`, `Content/Animations/Boss/*`, `Content/Testing/DA_AdventurersStrike.uasset`, `Content/Characters/Mannequins/Meshes/SK_Mannequin.uasset` (`UpperBody` slot registration).
-- **Scripts & Docs**: `Scripts/SetupEncounter.py`, `Docs/Asset_Sources.md`, `Docs/HowToPlay.md`, `Docs/Status_Report.md`.
+- **Scripts & Docs**: `BuildScripts/SetupEncounter.py`, `Docs/Asset_Sources.md`, `Docs/HowToPlay.md`, `Docs/Status_Report.md`.
 
 ### Remaining Notes
 
 - All gameplay/animation timings and sword grip offsets are exposed on components and data assets for live editor tuning.
-- Human playtesting of moving-attack feel, directional dodge cadence, and repeated retries in `Scripts/PlayEncounter.cmd` is recommended. A packaged build has not yet been tested.
+- Human playtesting of moving-attack feel, directional dodge cadence, and repeated retries in `UserScripts/PlayEncounter.cmd` is recommended. A packaged build has not yet been tested.
