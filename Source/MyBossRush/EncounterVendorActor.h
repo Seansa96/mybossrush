@@ -8,6 +8,7 @@
 #include "EncounterVendorActor.generated.h"
 
 class UAbilityDefinition;
+class UActorVoiceComponent;
 class UCapsuleComponent;
 class UGearItemDefinition;
 class USphereComponent;
@@ -90,7 +91,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Appearance") TObjectPtr<UStaticMesh> VisualMesh;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vendor|Appearance") FTransform VisualTransform;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void ApplyVisual();
+	void ApplyDefaultVoiceAssets();
+
+	UFUNCTION(BlueprintCallable, Category = "Vendor|Voice")
+	bool PlayGreetingVoice();
+
+	UFUNCTION(BlueprintCallable, Category = "Vendor|Voice")
+	bool PlayFarewellVoice();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor|Voice")
+	TObjectPtr<UActorVoiceComponent> VoiceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vendor")
 	TObjectPtr<USphereComponent> InteractSphere;

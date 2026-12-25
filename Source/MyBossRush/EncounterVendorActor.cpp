@@ -3,6 +3,7 @@
 #include "EncounterVendorActor.h"
 #include "AbilityComponent.h"
 #include "AbilityDefinition.h"
+#include "ActorVoiceComponent.h"
 #include "GearItemDefinition.h"
 #include "GoldComponent.h"
 #include "InventoryComponent.h"
@@ -13,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AEncounterVendorActor::AEncounterVendorActor()
@@ -49,6 +51,8 @@ AEncounterVendorActor::AEncounterVendorActor()
 	OverheadLabel->SetWorldSize(26.0f);
 	OverheadLabel->SetTextRenderColor(FColor(255, 224, 120));
 	OverheadLabel->SetText(FText::FromString(TEXT("Quartermaster [E]")));
+
+	VoiceComponent = CreateDefaultSubobject<UActorVoiceComponent>(TEXT("VoiceComponent"));
 }
 
 void AEncounterVendorActor::OnConstruction(const FTransform& Transform)
@@ -69,6 +73,72 @@ void AEncounterVendorActor::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyVisual();
+	ApplyDefaultVoiceAssets();
+}
+
+void AEncounterVendorActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (VoiceComponent)
+	{
+		VoiceComponent->StopVoice(0.0f);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AEncounterVendorActor::ApplyDefaultVoiceAssets()
+{
+	if (!VoiceComponent) return;
+
+	auto PopulateCue = [this](FName CueName, std::initializer_list<const TCHAR*> AssetPaths, float Volume, int32 Priority, float FadeOutSeconds)
+	{
+		if (VoiceComponent->HasCueLines(CueName)) return;
+		FVoiceCueSet CueSet;
+		CueSet.VolumeMultiplier = Volume;
+		CueSet.Priority = Priority;
+		CueSet.FadeOutPreviousDuration = FadeOutSeconds;
+		for (const TCHAR* AssetPath : AssetPaths)
+		{
+			if (USoundBase* Loaded = LoadObject<USoundBase>(nullptr, AssetPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				CueSet.Lines.Add(Loaded);
+			}
+		}
+		if (!CueSet.Lines.IsEmpty())
+		{
+			VoiceComponent->EnsureCuePopulated(CueName, CueSet);
+		}
+	};
+
+	PopulateCue(VendorVoiceCues::Greeting, {
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_01.VO_Merchant_Greeting_01"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_02.VO_Merchant_Greeting_02"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_03.VO_Merchant_Greeting_03"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_04.VO_Merchant_Greeting_04"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_05.VO_Merchant_Greeting_05"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_06.VO_Merchant_Greeting_06"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_07.VO_Merchant_Greeting_07"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_08.VO_Merchant_Greeting_08"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_09.VO_Merchant_Greeting_09")
+	}, 1.0f, 10, 0.05f);
+
+	PopulateCue(VendorVoiceCues::Farewell, {
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_01.VO_Merchant_Bye_01"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_02.VO_Merchant_Bye_02"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_03.VO_Merchant_Bye_03"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_04.VO_Merchant_Bye_04"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_05.VO_Merchant_Bye_05"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_06.VO_Merchant_Bye_06")
+	}, 1.0f, 10, 0.05f);
+}
+
+bool AEncounterVendorActor::PlayGreetingVoice()
+{
+	return VoiceComponent != nullptr && VoiceComponent->PlayVoiceCue(VendorVoiceCues::Greeting, true, 0.05f);
+}
+
+bool AEncounterVendorActor::PlayFarewellVoice()
+{
+	return VoiceComponent != nullptr && VoiceComponent->PlayVoiceCue(VendorVoiceCues::Farewell, true, 0.05f);
 }
 
 void AEncounterVendorActor::ApplyVisual()

@@ -61,7 +61,7 @@ void AEncounterHUD::BeginPlay()
 
 void AEncounterHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	CloseAllMenus();
+	CloseAllMenusInternal(false);
 	if (HUDWidgetInstance)
 	{
 		HUDWidgetInstance->RemoveFromParent();
@@ -99,6 +99,15 @@ void AEncounterHUD::UpdateInputModeForMenus()
 
 void AEncounterHUD::CloseAllMenus()
 {
+	CloseAllMenusInternal(true);
+}
+
+void AEncounterHUD::CloseAllMenusInternal(bool bPlayVendorFarewell)
+{
+	const bool bVendorWasOpen = VendorWidgetInstance && VendorWidgetInstance->IsInViewport();
+	AEncounterVendorActor* ClosingVendor = ActiveMenuVendor.Get();
+	ActiveMenuVendor.Reset();
+
 	if (InventoryWidgetInstance && InventoryWidgetInstance->IsInViewport())
 	{
 		InventoryWidgetInstance->RemoveFromParent();
@@ -110,6 +119,10 @@ void AEncounterHUD::CloseAllMenus()
 	if (AbilityTreeWidgetInstance && AbilityTreeWidgetInstance->IsInViewport())
 	{
 		AbilityTreeWidgetInstance->RemoveFromParent();
+	}
+	if (bVendorWasOpen && bPlayVendorFarewell && IsValid(ClosingVendor))
+	{
+		ClosingVendor->PlayFarewellVoice();
 	}
 	UpdateInputModeForMenus();
 }
@@ -158,8 +171,9 @@ void AEncounterHUD::OpenVendorMenu(AEncounterVendorActor* Vendor)
 {
 	if (!Vendor || !PlayerOwner || !PlayerOwner->IsLocalController() || !VendorWidgetClass) return;
 	const bool bWasOpen = VendorWidgetInstance && VendorWidgetInstance->IsInViewport();
-	CloseAllMenus();
-	if (!bWasOpen)
+	const bool bTogglingSameVendorClosed = bWasOpen && ActiveMenuVendor.Get() == Vendor;
+	CloseAllMenusInternal(bTogglingSameVendorClosed);
+	if (!bTogglingSameVendorClosed)
 	{
 		if (!VendorWidgetInstance)
 		{
@@ -169,6 +183,8 @@ void AEncounterHUD::OpenVendorMenu(AEncounterVendorActor* Vendor)
 		{
 			VendorWidgetInstance->AddToViewport(10);
 			VendorWidgetInstance->SetVendor(Vendor);
+			ActiveMenuVendor = Vendor;
+			Vendor->PlayGreetingVoice();
 		}
 	}
 	UpdateInputModeForMenus();

@@ -117,7 +117,10 @@ public:
 	TObjectPtr<UAbilityTreeWidget> AbilityTreeWidgetInstance;
 
 private:
+	void CloseAllMenusInternal(bool bPlayVendorFarewell);
 	void UpdateInputModeForMenus();
 	void DrawBar(float X, float Y, float Width, const FString& Label, float Value, float Maximum, FLinearColor Color);
 	void DrawFallbackCanvasHUD(const class AMyBossRushGameMode* Mode, APawn* Player, const class ATestEncounterBoss* Boss);
+
+	TWeakObjectPtr<AEncounterVendorActor> ActiveMenuVendor;
 };

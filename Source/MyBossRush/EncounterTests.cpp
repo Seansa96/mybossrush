@@ -2113,4 +2113,81 @@ bool FEncounterSevarogVoiceSystemTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterMerchantVoiceSystemTest, "MyBossRush.Encounter.Audio.MerchantVoicelinesOpenAndClose", EncounterTests::Flags)
+bool FEncounterMerchantVoiceSystemTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify all 15 processed merchant voiceline SoundWaves exist and load
+	const TCHAR* ExpectedVoiceAssets[] = {
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_01.VO_Merchant_Greeting_01"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_02.VO_Merchant_Greeting_02"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_03.VO_Merchant_Greeting_03"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_04.VO_Merchant_Greeting_04"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_05.VO_Merchant_Greeting_05"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_06.VO_Merchant_Greeting_06"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_07.VO_Merchant_Greeting_07"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_08.VO_Merchant_Greeting_08"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Greeting_09.VO_Merchant_Greeting_09"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_01.VO_Merchant_Bye_01"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_02.VO_Merchant_Bye_02"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_03.VO_Merchant_Bye_03"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_04.VO_Merchant_Bye_04"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_05.VO_Merchant_Bye_05"),
+		TEXT("/Game/Audio/Voice/Merchant/VO_Merchant_Bye_06.VO_Merchant_Bye_06")
+	};
+	for (const TCHAR* AssetPath : ExpectedVoiceAssets)
+	{
+		USoundBase* Sound = LoadObject<USoundBase>(nullptr, AssetPath);
+		TestNotNull(FString::Printf(TEXT("Merchant voiceline loaded: %s"), AssetPath), Sound);
+	}
+
+	// 2. Verify BP_EncounterVendor CDO has VoiceComponent wired with Greeting (9) and Farewell (6)
+	UClass* VendorBPClass = LoadClass<AEncounterVendorActor>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_EncounterVendor.BP_EncounterVendor_C"));
+	if (!TestNotNull(TEXT("BP_EncounterVendor loaded"), VendorBPClass)) return false;
+	const AEncounterVendorActor* VendorCDO = Cast<AEncounterVendorActor>(VendorBPClass->GetDefaultObject());
+	const UActorVoiceComponent* VoiceCDO = VendorCDO ? VendorCDO->VoiceComponent.Get() : nullptr;
+	if (!TestNotNull(TEXT("BP_EncounterVendor VoiceComponent exists"), VoiceCDO)) return false;
+
+	const FVoiceCueSet* GreetingSet = VoiceCDO->VoiceCues.Find(VendorVoiceCues::Greeting);
+	const FVoiceCueSet* FarewellSet = VoiceCDO->VoiceCues.Find(VendorVoiceCues::Farewell);
+	TestNotNull(TEXT("BP_EncounterVendor has Greeting cue"), GreetingSet);
+	TestNotNull(TEXT("BP_EncounterVendor has Farewell cue"), FarewellSet);
+	if (GreetingSet) TestEqual(TEXT("BP_EncounterVendor Greeting line count"), GreetingSet->Lines.Num(), 9);
+	if (FarewellSet) TestEqual(TEXT("BP_EncounterVendor Farewell line count"), FarewellSet->Lines.Num(), 6);
+
+	// 3. Verify runtime greeting, farewell cutoff, and non-repeat behavior
+	EncounterTests::FFixture F;
+	if (!F.Initialize(*this)) return false;
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEncounterVendorActor* Vendor = F.World->SpawnActor<AEncounterVendorActor>(VendorBPClass, FVector(-200, 0, 100), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("Merchant spawned"), Vendor) || !TestNotNull(TEXT("Merchant VoiceComponent"), Vendor->VoiceComponent.Get()))
+	{
+		return false;
+	}
+	UActorVoiceComponent* Voice = Vendor->VoiceComponent.Get();
+
+	TestTrue(TEXT("PlayGreetingVoice succeeds"), Vendor->PlayGreetingVoice());
+	TestTrue(TEXT("Merchant is speaking greeting"), Voice->IsSpeaking());
+	TestEqual(TEXT("Active cue is Greeting"), Voice->GetActiveVoiceCue(), VendorVoiceCues::Greeting);
+	USoundBase* FirstGreeting = Voice->GetLastPlayedSound();
+	TestTrue(TEXT("First greeting is in Greeting pool"), GreetingSet && GreetingSet->Lines.Contains(FirstGreeting));
+
+	// Closing immediately while greeting is still playing cuts over cleanly to Farewell
+	const int32 CutoffsBeforeClose = Voice->GetInterruptCutoffCount();
+	F.Advance(0.25f);
+	TestTrue(TEXT("PlayFarewellVoice succeeds"), Vendor->PlayFarewellVoice());
+	TestEqual(TEXT("Farewell cut over active greeting"), Voice->GetInterruptCutoffCount(), CutoffsBeforeClose + 1);
+	TestEqual(TEXT("Active cue is Farewell"), Voice->GetActiveVoiceCue(), VendorVoiceCues::Farewell);
+	USoundBase* FirstFarewell = Voice->GetLastPlayedSound();
+	TestTrue(TEXT("First farewell is in Farewell pool"), FarewellSet && FarewellSet->Lines.Contains(FirstFarewell));
+
+	// Consecutive interactions avoid repeating the exact same greeting or farewell back-to-back
+	TestTrue(TEXT("Second PlayGreetingVoice succeeds"), Vendor->PlayGreetingVoice());
+	TestTrue(TEXT("Consecutive greetings avoid immediate repeat"), Voice->GetLastPlayedSound() != FirstGreeting);
+	TestTrue(TEXT("Second PlayFarewellVoice succeeds"), Vendor->PlayFarewellVoice());
+	TestTrue(TEXT("Consecutive farewells avoid immediate repeat"), Voice->GetLastPlayedSound() != FirstFarewell);
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

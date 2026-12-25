@@ -22,6 +22,12 @@ namespace BossVoiceCues
 	inline const FName Death(TEXT("Death"));
 }
 
+namespace VendorVoiceCues
+{
+	inline const FName Greeting(TEXT("Greeting"));
+	inline const FName Farewell(TEXT("Farewell"));
+}
+
 USTRUCT(BlueprintType)
 struct MYBOSSRUSH_API FVoiceCueSet
 {
