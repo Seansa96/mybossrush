@@ -34,8 +34,8 @@ void UAutoAttackComponent::BeginPlay()
 	Super::BeginPlay();
 	if (AttackMontage && AttackMontage->GetName() == TEXT("AM_AutoAttack"))
 	{
-		MovingCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_WeightedCut.AM_WeightedCut"), nullptr, LOAD_NoWarn);
-		PlantedCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_PlantedCut.AM_PlantedCut"), nullptr, LOAD_NoWarn);
+		MovingCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArc.AM_OpenArc"), nullptr, LOAD_NoWarn);
+		PlantedCut = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArcPlanted.AM_OpenArcPlanted"), nullptr, LOAD_NoWarn);
 	}
 
 	if (AActor* Owner = GetOwner())
