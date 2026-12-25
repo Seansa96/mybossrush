@@ -418,7 +418,7 @@ void UAutoAttackComponent::ApplyCapturedHit(AActor* CapturedTarget, float Damage
 		return;
 	}
 
-	const float AppliedDamage = TargetHealth->ApplyDamage(Damage);
+	const float AppliedDamage = TargetHealth->ApplyDamageFrom(Owner, Damage);
 	if (AppliedDamage > 0.0f)
 	{
 		if (const UCombatStatusComponent* OwnerStatuses = Owner->FindComponentByClass<UCombatStatusComponent>())

@@ -310,7 +310,7 @@ void UCombatStatusComponent::ApplyDoTTick(FActiveCombatStatus& Status, float Tic
 
 	// Bleed ignores Armor; only modified by Buff/Debuff damage taken reductions.
 	const float FinalDamage = TickDamage * GetDamageTakenMultiplier();
-	const float Applied = TargetHealth->ApplyDamage(FinalDamage);
+	const float Applied = TargetHealth->ApplyDamageFrom(Status.SourceActor.Get(), FinalDamage);
 
 	if (Applied > 0.0f && Status.SourceActor.IsValid())
 	{
@@ -402,7 +402,7 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			{
 				continue;
 			}
-			const float Applied = TargetHealth->ApplyDamage(DoTTick.FinalDamage);
+			const float Applied = TargetHealth->ApplyDamageFrom(DoTTick.SourceActor.Get(), DoTTick.FinalDamage);
 			if (Applied > 0.0f && DoTTick.SourceActor.IsValid())
 			{
 				if (const UCombatStatusComponent* SourceStatuses = DoTTick.SourceActor->FindComponentByClass<UCombatStatusComponent>())

@@ -558,7 +558,7 @@ void UAbilityComponent::ApplyCapturedHit(AActor* CapturedTarget, UAbilityDefinit
 
 	if (Damage > 0.0f)
 	{
-		const float AppliedDamage = TargetHealth->ApplyDamage(Damage);
+		const float AppliedDamage = TargetHealth->ApplyDamageFrom(Owner, Damage);
 		if (AppliedDamage > 0.0f)
 		{
 			if (const UCombatStatusComponent* OwnerStatuses = Owner->FindComponentByClass<UCombatStatusComponent>())

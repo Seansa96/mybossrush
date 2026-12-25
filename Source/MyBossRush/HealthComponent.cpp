@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HealthComponent.h"
+#include "GameFramework/Actor.h"
 
 #include "Math/UnrealMathUtility.h"
 
@@ -21,6 +22,19 @@ void UHealthComponent::BeginPlay()
 
 	ClampValues();
 	CheckForDepletion(true);
+}
+
+float UHealthComponent::ApplyDamageFrom(AActor* Source, float Amount)
+{
+	AActor* Target = GetOwner();
+	const FVector Location = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+	const float Applied = ApplyDamage(Amount);
+	if (Applied > 0.f && IsValid(Source) && Source != Target)
+	{
+		if (UHealthComponent* Sender = Source->FindComponentByClass<UHealthComponent>())
+			Sender->OnDamageDealt.Broadcast(Target, Location, Applied);
+	}
+	return Applied;
 }
 
 float UHealthComponent::ApplyDamage(float DamageAmount, bool bShieldPiercing, bool bCanTriggerDeath)

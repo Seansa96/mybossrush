@@ -17,6 +17,10 @@
 #include "TestEncounterBoss.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Styling/CoreStyle.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -71,6 +75,98 @@ void SetPercentIfChanged(UProgressBar* Bar, float NewPercent)
 }
 }
 
+FDamageTextRegion::FDamageTextRegion(bool bIncoming)
+{
+	Font = FCoreStyle::GetDefaultFontStyle("Bold", 22);
+	Font.OutlineSettings.OutlineSize = 2;
+	Offset = bIncoming ? FVector2D(-230,65) : FVector2D(0,-90);
+	if (bIncoming) Color = FLinearColor(1.f,.16f,.12f);
+}
+
+bool UEncounterHUDWidget::Initialize()
+{
+	if (!Super::Initialize()) return false;
+	if (IsDesignTime()) return true;
+	if (!CombatTextLayer && WidgetTree)
+	{
+		if (UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree->RootWidget))
+		{
+			CombatTextLayer = WidgetTree->ConstructWidget<UCanvasPanel>();
+			auto* LayerSlot = Root->AddChildToCanvas(CombatTextLayer);
+			LayerSlot->SetAnchors(FAnchors(0,0,1,1));
+			LayerSlot->SetOffsets(FMargin(0));
+		}
+	}
+	if (CombatTextLayer) CombatTextLayer->SetVisibility(ESlateVisibility::HitTestInvisible);
+	return true;
+}
+
+void UEncounterHUDWidget::RemoveDamageLine(int32 Index)
+{
+	if (auto* Text = DamageLines[Index].Text.Get()) Text->RemoveFromParent();
+	DamageLines.RemoveAt(Index);
+}
+
+void UEncounterHUDWidget::ShowDamage(AActor* Target, FVector Location, float Amount)
+{
+	const bool Incoming = Target == GetObservedPlayer();
+	const auto& Region = Incoming ? DamageTaken : DamageDealt;
+	if (!CombatTextLayer || !Region.bEnabled || Amount <= 0.f) return;
+	if (DamageLines.Num() >= 64) RemoveDamageLine(0);
+	auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+	Label->SetFont(Region.Font);
+	Label->SetColorAndOpacity(Region.Color);
+	Label->SetJustification(ETextJustify::Center);
+	FNumberFormattingOptions Format;
+	Format.SetMaximumFractionalDigits(Amount < 1.f ? 2 : 1);
+	Label->SetText(FText::AsNumber(Incoming ? -Amount : Amount, &Format));
+	Label->SetVisibility(ESlateVisibility::Hidden);
+	CombatTextLayer->AddChildToCanvas(Label);
+	DamageLines.Add(FDamageLine{Label,Target,Location,Incoming,0.f});
+}
+
+void UEncounterHUDWidget::UpdateDamageLines(const FGeometry& Geometry, float Delta)
+{
+	for (int32 I=DamageLines.Num()-1; I>=0; --I)
+	{
+		auto& Line = DamageLines[I];
+		const auto& Region = Line.bIncoming ? DamageTaken : DamageDealt;
+		const float Life = FMath::Max(.1f, Region.Lifetime);
+		const float Height = FMath::Max(32.f, Region.Font.Size * 2.f);
+		const float Travel = FMath::Max(Height, float(Region.Size.Y)-Height);
+		Line.Age += Delta;
+		// Make room for simultaneous hits on this actor only.
+		for (int32 J=I+1; J<DamageLines.Num(); ++J)
+		{
+			const auto& Next = DamageLines[J];
+			if (Next.bIncoming == Line.bIncoming && Next.Target == Line.Target)
+			{
+				Line.Age = FMath::Max(Line.Age, Next.Age + Life*Height/Travel);
+				break;
+			}
+		}
+		auto* Label = Line.Text.Get();
+		if (!Label || !Region.bEnabled || Line.Age >= Life) { RemoveDamageLine(I); continue; }
+		FVector2D Anchor = Geometry.GetLocalSize()*.5;
+		if (!Line.bIncoming)
+		{
+			if (Line.Target.IsValid()) Line.Location = Line.Target->GetActorLocation();
+			if (!GetOwningPlayer() || !UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(GetOwningPlayer(), Line.Location, Anchor, true))
+			{
+				Label->SetVisibility(ESlateVisibility::Hidden);
+				continue;
+			}
+		}
+		const float Progress = Line.Age/Life;
+		auto* CanvasSlot = CastChecked<UCanvasPanelSlot>(Label->Slot);
+		const float Width = FMath::Max(40.f, float(Region.Size.X));
+		CanvasSlot->SetSize(FVector2D(Width,Height));
+		CanvasSlot->SetPosition(Anchor + Region.Offset + FVector2D(-Width*.5, Travel*(.5-Progress)-Height*.5));
+		Label->SetRenderOpacity(FMath::Min(1.f,(1.f-Progress)*4.f));
+		Label->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+}
+
 void UEncounterHUDWidget::NativePreConstruct()
 {
 	Super::NativePreConstruct();
@@ -94,6 +190,7 @@ void UEncounterHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	RefreshHUD();
+	UpdateDamageLines(MyGeometry, InDeltaTime);
 }
 
 void UEncounterHUDWidget::SetObservedActors(APawn* InPlayer, ATestEncounterBoss* InBoss)
@@ -105,6 +202,7 @@ void UEncounterHUDWidget::SetObservedActors(APawn* InPlayer, ATestEncounterBoss*
 
 void UEncounterHUDWidget::NativeDestruct()
 {
+	if (FeedbackHealth.IsValid()) FeedbackHealth->OnDamageDealt.RemoveAll(this);
 	if (FeedbackHealth.IsValid())
 	{
 		FeedbackHealth->OnDamageReceived.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
@@ -120,6 +218,7 @@ void UEncounterHUDWidget::BindPlayerHealth()
 	APawn* Player = GetObservedPlayer();
 	UHealthComponent* Health = Player ? Player->FindComponentByClass<UHealthComponent>() : nullptr;
 	if (FeedbackHealth.Get() == Health && !FeedbackHealth.IsStale()) return;
+	if (FeedbackHealth.IsValid()) FeedbackHealth->OnDamageDealt.RemoveAll(this);
 	if (FeedbackHealth.IsValid())
 	{
 		FeedbackHealth->OnDamageReceived.RemoveDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
@@ -130,6 +229,7 @@ void UEncounterHUDWidget::BindPlayerHealth()
 	if (Health)
 	{
 		Health->OnDamageReceived.AddUniqueDynamic(this, &UEncounterHUDWidget::HandlePlayerDamage);
+		Health->OnDamageDealt.AddUObject(this, &UEncounterHUDWidget::ShowDamage);
 		Health->OnHealthReset.AddUniqueDynamic(this, &UEncounterHUDWidget::HandlePlayerHealthReset);
 	}
 }
@@ -142,6 +242,7 @@ float UEncounterHUDWidget::GetDamageFeedbackAlpha() const
 
 void UEncounterHUDWidget::ClearDamageFeedback()
 {
+	while (DamageLines.Num()) RemoveDamageLine(DamageLines.Num()-1);
 	DamageFeedbackEndTime = -1.0;
 	NextHurtSoundTime = 0.0;
 	LastHurtSound = nullptr;
@@ -163,6 +264,7 @@ void UEncounterHUDWidget::HandlePlayerDamage(UHealthComponent* Health, float Hea
 {
 	if (Health != FeedbackHealth.Get() || !GetWorld() || (HealthDamage <= 0.f && ShieldDamage <= 0.f)) return;
 	bLastHitAbsorbed = HealthDamage <= 0.f;
+	ShowDamage(Health->GetOwner(), FVector::ZeroVector, HealthDamage);
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (PlayerHealthBar && GetDamageFeedbackAlpha() <= 0.f)
 	{
