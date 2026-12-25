@@ -6,6 +6,7 @@
 #include "AbilityComponent.h"
 #include "AbilityDefinition.h"
 #include "AbilityTreeWidget.h"
+#include "AdventurerAnimInstance.h"
 #include "AdventurerCharacter.h"
 #include "AutoAttackComponent.h"
 #include "DodgeComponent.h"
@@ -22,8 +23,13 @@
 #include "VendorMenuWidget.h"
 #include "MenuEntryWidget.h"
 #include "Sound/SoundBase.h"
+#include "AnimGraph/AnimGraphNode_OrientationWarping.h"
+#include "AnimGraphNode_BlendListByBool.h"
+#include "AnimGraphNode_BlendSpacePlayer.h"
+#include "AnimGraphNode_ComponentToLocalSpace.h"
 #include "AnimGraphNode_LayeredBoneBlend.h"
 #include "AnimGraphNode_LinkedAnimGraph.h"
+#include "AnimGraphNode_LocalToComponentSpace.h"
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_SaveCachedPose.h"
 #include "AnimGraphNode_SequencePlayer.h"
@@ -33,7 +39,11 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
 #include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
+#include "Factories/BlendSpaceFactoryNew.h"
+#include "K2Node_VariableGet.h"
 #include "AnimationGraph.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -1522,6 +1532,366 @@ bool UEncounterAnimAssetBuilder::BuildEncounterBlueprintAndUIAssets()
 		GameModeBP->GeneratedClass != nullptr);
 
 	return HudWidgetBP->GeneratedClass && InvWidgetBP && InvWidgetBP->GeneratedClass && VendorWidgetBP && VendorWidgetBP->GeneratedClass && TreeWidgetBP && TreeWidgetBP->GeneratedClass && AdvBP->GeneratedClass && BossBP->GeneratedClass && HudBP->GeneratedClass && VendorBP && VendorBP->GeneratedClass && GateBP && GateBP->GeneratedClass && GameModeBP->GeneratedClass;
+#else
+	return false;
+#endif
+}
+
+bool UEncounterAnimAssetBuilder::BuildAdventurerLocomotionAssets()
+{
+#if WITH_EDITOR
+	// 1. Load Mannequin skeleton, Quinn preview mesh, Quinn base locomotion sequences, and unmodified ABP_Quinn (for airborne Jump/Fall/Land).
+	USkeleton* MannySkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SK_Mannequin.SK_Mannequin"));
+	USkeletalMesh* QuinnMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn.SKM_Quinn"));
+	UAnimSequence* IdleSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Animations/Quinn/MF_Idle.MF_Idle"));
+	UAnimSequence* WalkFwdSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Animations/Quinn/MF_Walk_Fwd.MF_Walk_Fwd"));
+	UAnimSequence* RunFwdSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Animations/Quinn/MF_Run_Fwd.MF_Run_Fwd"));
+	UClass* QuinnAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Characters/Mannequins/Animations/ABP_Quinn.ABP_Quinn_C"));
+
+	if (!MannySkel || !IdleSeq || !WalkFwdSeq || !RunFwdSeq || !QuinnAnimClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Missing Quinn locomotion prerequisites (Skel=%d Idle=%d Walk=%d Run=%d ABP=%d)"),
+			MannySkel != nullptr, IdleSeq != nullptr, WalkFwdSeq != nullptr, RunFwdSeq != nullptr, QuinnAnimClass != nullptr);
+		return false;
+	}
+
+	// Ensure UpperBody slot exists in DefaultGroup without touching any attack montages.
+	MannySkel->SetSlotGroupName(TEXT("UpperBody"), FAnimSlotGroup::DefaultGroupName);
+	MannySkel->MarkPackageDirty();
+	SaveAssetPackage(MannySkel);
+
+	// 2. Create reversed backpedal sequences (MF_Walk_Bwd, MF_Run_Bwd) if not already present (preserves user replacements later).
+	auto LoadOrCreateReversedAnim = [&](const TCHAR* AssetName, UAnimSequence* SourceSeq) -> UAnimSequence*
+	{
+		const FString FullPkg = FString::Printf(TEXT("/Game/Animations/Adventurer/%s"), AssetName);
+		const FString ObjPath = FullPkg + TEXT(".") + AssetName;
+		if (UAnimSequence* Existing = LoadObject<UAnimSequence>(nullptr, *ObjPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			return Existing;
+		}
+		UPackage* Package = CreatePackage(*FullPkg);
+		Package->FullyLoad();
+		UAnimSequence* Reversed = DuplicateObject<UAnimSequence>(SourceSeq, Package, FName(AssetName));
+		if (!Reversed) return nullptr;
+		Reversed->SetFlags(RF_Public | RF_Standalone);
+		Reversed->RateScale = -1.0f;
+		Reversed->PostEditChange();
+		FAssetRegistryModule::AssetCreated(Reversed);
+		SaveAssetPackage(Reversed);
+		return Reversed;
+	};
+
+	UAnimSequence* WalkBwdSeq = LoadOrCreateReversedAnim(TEXT("MF_Walk_Bwd"), WalkFwdSeq);
+	UAnimSequence* RunBwdSeq = LoadOrCreateReversedAnim(TEXT("MF_Run_Bwd"), RunFwdSeq);
+	if (!WalkBwdSeq || !RunBwdSeq)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Failed to create backpedal sequences"));
+		return false;
+	}
+
+	// 3. Create or load 2D directional locomotion BlendSpace (/Game/Animations/Adventurer/BS_Adventurer_Locomotion).
+	const FString BsPkgPath = TEXT("/Game/Animations/Adventurer/BS_Adventurer_Locomotion");
+	const FString BsObjPath = BsPkgPath + TEXT(".BS_Adventurer_Locomotion");
+	UBlendSpace* LocomotionBS = LoadObject<UBlendSpace>(nullptr, *BsObjPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	bool bCreatedBS = false;
+	if (!LocomotionBS)
+	{
+		UPackage* BsPackage = CreatePackage(*BsPkgPath);
+		BsPackage->FullyLoad();
+		UBlendSpaceFactoryNew* BsFactory = NewObject<UBlendSpaceFactoryNew>();
+		BsFactory->TargetSkeleton = MannySkel;
+		BsFactory->PreviewSkeletalMesh = QuinnMesh;
+		LocomotionBS = Cast<UBlendSpace>(BsFactory->FactoryCreateNew(
+			UBlendSpace::StaticClass(), BsPackage, TEXT("BS_Adventurer_Locomotion"),
+			RF_Public | RF_Standalone, nullptr, GWarn));
+		if (LocomotionBS)
+		{
+			FAssetRegistryModule::AssetCreated(LocomotionBS);
+			bCreatedBS = true;
+		}
+	}
+	if (!LocomotionBS)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Failed to create BS_Adventurer_Locomotion"));
+		return false;
+	}
+
+	// Populate axes and default 2D samples only when newly created or empty so future user edits in the BlendSpace editor are preserved.
+	if (bCreatedBS || LocomotionBS->GetNumberOfBlendSamples() == 0)
+	{
+		if (QuinnMesh)
+		{
+			LocomotionBS->SetPreviewMesh(QuinnMesh, false);
+		}
+		LocomotionBS->bLoop = true;
+		LocomotionBS->TargetWeightInterpolationSpeedPerSec = 10.0f;
+		LocomotionBS->bTargetWeightInterpolationEaseInOut = true;
+
+		if (FStructProperty* BlendParamsProp = FindFProperty<FStructProperty>(UBlendSpace::StaticClass(), TEXT("BlendParameters")))
+		{
+			if (FBlendParameter* DirParam = BlendParamsProp->ContainerPtrToValuePtr<FBlendParameter>(LocomotionBS, 0))
+			{
+				DirParam->DisplayName = TEXT("Direction");
+				DirParam->Min = -180.0f;
+				DirParam->Max = 180.0f;
+				DirParam->GridNum = 8;
+				DirParam->bSnapToGrid = false;
+				DirParam->bWrapInput = true;
+			}
+			if (FBlendParameter* SpeedParam = BlendParamsProp->ContainerPtrToValuePtr<FBlendParameter>(LocomotionBS, 1))
+			{
+				SpeedParam->DisplayName = TEXT("Speed");
+				SpeedParam->Min = 0.0f;
+				SpeedParam->Max = 600.0f;
+				SpeedParam->GridNum = 4;
+				SpeedParam->bSnapToGrid = false;
+				SpeedParam->bWrapInput = false;
+			}
+		}
+
+		while (LocomotionBS->GetNumberOfBlendSamples() > 0)
+		{
+			LocomotionBS->DeleteSample(LocomotionBS->GetNumberOfBlendSamples() - 1);
+		}
+
+		// Speed = 0 (Idle across all directions)
+		const float IdleDirs[] = { -180.0f, -90.0f, 0.0f, 90.0f, 180.0f };
+		for (float Dir : IdleDirs)
+		{
+			LocomotionBS->AddSample(IdleSeq, FVector(Dir, 0.0f, 0.0f));
+		}
+
+		// Speed = 230 (Walk Fwd/Strafe + Walk Backpedal)
+		LocomotionBS->AddSample(WalkBwdSeq, FVector(-180.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkBwdSeq, FVector(-135.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkFwdSeq, FVector(-90.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkFwdSeq, FVector(0.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkFwdSeq, FVector(90.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkBwdSeq, FVector(135.0f, 230.0f, 0.0f));
+		LocomotionBS->AddSample(WalkBwdSeq, FVector(180.0f, 230.0f, 0.0f));
+
+		// Speed = 600 (Run Fwd/Strafe + Run Backpedal)
+		LocomotionBS->AddSample(RunBwdSeq, FVector(-180.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunBwdSeq, FVector(-135.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunFwdSeq, FVector(-90.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunFwdSeq, FVector(0.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunFwdSeq, FVector(90.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunBwdSeq, FVector(135.0f, 600.0f, 0.0f));
+		LocomotionBS->AddSample(RunBwdSeq, FVector(180.0f, 600.0f, 0.0f));
+
+		LocomotionBS->ValidateSampleData();
+		LocomotionBS->ResampleData();
+		LocomotionBS->PostEditChange();
+		SaveAssetPackage(LocomotionBS);
+	}
+
+	// 4. Reparent /Game/Animations/Adventurer/ABP_Adventurer to UAdventurerAnimInstance and wire 2D BlendSpace + OrientationWarping.
+	//    Note: Preserves UpperBody LayeredBoneBlend and DefaultSlot Dodge Roll untouched, and never touches sword swing montages.
+	UAnimBlueprint* AdventurerABP = CreateOrResetAnimBlueprint(TEXT("/Game/Animations/Adventurer"), TEXT("ABP_Adventurer"), MannySkel);
+	if (!AdventurerABP)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Failed to load/create ABP_Adventurer"));
+		return false;
+	}
+
+	if (AdventurerABP->ParentClass != UAdventurerAnimInstance::StaticClass())
+	{
+		AdventurerABP->ParentClass = UAdventurerAnimInstance::StaticClass();
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AdventurerABP);
+		FKismetEditorUtilities::CompileBlueprint(AdventurerABP);
+	}
+
+	UAnimationGraph* AdvGraph = FindMainAnimGraph(AdventurerABP);
+	UAnimGraphNode_Root* AdvRoot = ClearAnimGraphKeepRoot(AdvGraph);
+	if (!AdvGraph || !AdvRoot)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Failed to prepare ABP_Adventurer AnimGraph"));
+		return false;
+	}
+
+	auto SpawnNode = [&](auto* Template) -> decltype(Template)
+	{
+		AdvGraph->AddNode(Template, true, false);
+		Template->CreateNewGuid();
+		Template->PostPlacedNewNode();
+		Template->AllocateDefaultPins();
+		return Template;
+	};
+
+	auto SpawnVarGet = [&](FName VarName, int32 PosX, int32 PosY) -> UEdGraphPin*
+	{
+		UK2Node_VariableGet* VarNode = NewObject<UK2Node_VariableGet>(AdvGraph);
+		VarNode->VariableReference.SetSelfMember(VarName);
+		VarNode->NodePosX = PosX;
+		VarNode->NodePosY = PosY;
+		SpawnNode(VarNode);
+		return VarNode->GetValuePin();
+	};
+
+	// Ground Branch: 2D BlendSpace -> LocalToComponent -> OrientationWarping -> ComponentToLocal
+	UAnimGraphNode_BlendSpacePlayer* BlendSpaceNode = NewObject<UAnimGraphNode_BlendSpacePlayer>(AdvGraph);
+	BlendSpaceNode->SetAnimationAsset(LocomotionBS);
+	BlendSpaceNode->Node.SetLoop(true);
+	BlendSpaceNode->NodePosX = -2200;
+	BlendSpaceNode->NodePosY = 140;
+	SpawnNode(BlendSpaceNode);
+
+	UAnimGraphNode_LocalToComponentSpace* LocalToComp = NewObject<UAnimGraphNode_LocalToComponentSpace>(AdvGraph);
+	LocalToComp->NodePosX = -1880;
+	LocalToComp->NodePosY = 140;
+	SpawnNode(LocalToComp);
+
+	UAnimGraphNode_OrientationWarping* OrientWarp = NewObject<UAnimGraphNode_OrientationWarping>(AdvGraph);
+	OrientWarp->Node.Mode = EWarpingEvaluationMode::Manual;
+	OrientWarp->Node.RotationAxis = EAxis::Z;
+	OrientWarp->Node.DistributedBoneOrientationAlpha = 1.0f;
+	OrientWarp->Node.RotationInterpSpeed = 16.0f;
+	OrientWarp->Node.SpineBones.Reset();
+	for (const TCHAR* SpineName : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") })
+	{
+		FBoneReference Ref;
+		Ref.BoneName = FName(SpineName);
+		OrientWarp->Node.SpineBones.Add(Ref);
+	}
+	OrientWarp->Node.IKFootRootBone.BoneName = TEXT("ik_foot_root");
+	OrientWarp->Node.IKFootBones.Reset();
+	for (const TCHAR* FootName : { TEXT("ik_foot_l"), TEXT("ik_foot_r") })
+	{
+		FBoneReference Ref;
+		Ref.BoneName = FName(FootName);
+		OrientWarp->Node.IKFootBones.Add(Ref);
+	}
+	OrientWarp->NodePosX = -1640;
+	OrientWarp->NodePosY = 140;
+	SpawnNode(OrientWarp);
+
+	UAnimGraphNode_ComponentToLocalSpace* CompToLocal = NewObject<UAnimGraphNode_ComponentToLocalSpace>(AdvGraph);
+	CompToLocal->NodePosX = -1340;
+	CompToLocal->NodePosY = 140;
+	SpawnNode(CompToLocal);
+
+	// Airborne Branch: Linked Anim Graph -> unmodified ABP_Quinn (Jump / Fall / Land)
+	UAnimGraphNode_LinkedAnimGraph* LinkedQuinnAir = NewObject<UAnimGraphNode_LinkedAnimGraph>(AdvGraph);
+	LinkedQuinnAir->Node.InstanceClass = QuinnAnimClass;
+	LinkedQuinnAir->NodePosX = -1420;
+	LinkedQuinnAir->NodePosY = -140;
+	SpawnNode(LinkedQuinnAir);
+
+	// Blend Poses by bool (bIsFalling ? Air ABP_Quinn : Ground 2D BlendSpace + OrientationWarping)
+	UAnimGraphNode_BlendListByBool* AirGroundBlend = NewObject<UAnimGraphNode_BlendListByBool>(AdvGraph);
+	AirGroundBlend->NodePosX = -1080;
+	AirGroundBlend->NodePosY = 0;
+	SpawnNode(AirGroundBlend);
+	if (UEdGraphPin* TrueTimePin = AirGroundBlend->FindPin(TEXT("BlendTime_0")))
+	{
+		TrueTimePin->DefaultValue = TEXT("0.10");
+	}
+	if (UEdGraphPin* FalseTimePin = AirGroundBlend->FindPin(TEXT("BlendTime_1")))
+	{
+		FalseTimePin->DefaultValue = TEXT("0.10");
+	}
+
+	// Save Cached Pose: Locomotion
+	UAnimGraphNode_SaveCachedPose* SaveLoco = NewObject<UAnimGraphNode_SaveCachedPose>(AdvGraph);
+	SaveLoco->CacheName = TEXT("Locomotion");
+	SaveLoco->NodePosX = -820;
+	SaveLoco->NodePosY = 0;
+	SpawnNode(SaveLoco);
+
+	// Use Cached Pose (Base for Layered Blend)
+	UAnimGraphNode_UseCachedPose* UseLocoBase = NewObject<UAnimGraphNode_UseCachedPose>(AdvGraph);
+	UseLocoBase->SaveCachedPoseNode = SaveLoco;
+	UseLocoBase->NodePosX = -620;
+	UseLocoBase->NodePosY = -120;
+	SpawnNode(UseLocoBase);
+
+	// Use Cached Pose (Source for UpperBody Slot)
+	UAnimGraphNode_UseCachedPose* UseLocoUpper = NewObject<UAnimGraphNode_UseCachedPose>(AdvGraph);
+	UseLocoUpper->SaveCachedPoseNode = SaveLoco;
+	UseLocoUpper->NodePosX = -820;
+	UseLocoUpper->NodePosY = 180;
+	SpawnNode(UseLocoUpper);
+
+	// Slot: UpperBody (preserved cleanly for Auto-Attack & Ability montages)
+	UAnimGraphNode_Slot* UpperSlot = NewObject<UAnimGraphNode_Slot>(AdvGraph);
+	UpperSlot->Node.SlotName = TEXT("UpperBody");
+	UpperSlot->NodePosX = -560;
+	UpperSlot->NodePosY = 180;
+	SpawnNode(UpperSlot);
+
+	// Layered Blend Per Bone: UpperBody above spine_01 over Locomotion
+	UAnimGraphNode_LayeredBoneBlend* LayeredBlend = NewObject<UAnimGraphNode_LayeredBoneBlend>(AdvGraph);
+	LayeredBlend->Node.LayerSetup.SetNum(1);
+	FBranchFilter SpineFilter;
+	SpineFilter.BoneName = TEXT("spine_01");
+	SpineFilter.BlendDepth = 0;
+	LayeredBlend->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
+	LayeredBlend->Node.bMeshSpaceRotationBlend = true;
+	LayeredBlend->NodePosX = -260;
+	LayeredBlend->NodePosY = 0;
+	SpawnNode(LayeredBlend);
+
+	// Slot: DefaultSlot (full-body Dodge Roll)
+	UAnimGraphNode_Slot* FullBodySlot = NewObject<UAnimGraphNode_Slot>(AdvGraph);
+	FullBodySlot->Node.SlotName = FAnimSlotGroup::DefaultSlotName;
+	FullBodySlot->NodePosX = 40;
+	FullBodySlot->NodePosY = 0;
+	SpawnNode(FullBodySlot);
+
+	AdvRoot->NodePosX = 320;
+	AdvRoot->NodePosY = 0;
+
+	// Wire variable getters into BlendSpace, OrientationWarping, and BlendListByBool
+	UEdGraphPin* DirPin = SpawnVarGet(TEXT("LocomotionDirection"), -2480, 140);
+	UEdGraphPin* SpeedPin = SpawnVarGet(TEXT("GroundSpeed"), -2480, 220);
+	UEdGraphPin* WarpAnglePin = SpawnVarGet(TEXT("OrientationWarpingAngle"), -1900, 280);
+	UEdGraphPin* IsFallingPin = SpawnVarGet(TEXT("bIsFalling"), -1340, -240);
+
+	UEdGraphPin* BsXPin = BlendSpaceNode->FindPin(TEXT("X"));
+	UEdGraphPin* BsYPin = BlendSpaceNode->FindPin(TEXT("Y"));
+	UEdGraphPin* WarpInAnglePin = OrientWarp->FindPin(TEXT("OrientationAngle"));
+	UEdGraphPin* BlendBoolPin = AirGroundBlend->FindPin(TEXT("bActiveValue"));
+	UEdGraphPin* TruePosePin = FindPosePin(AirGroundBlend, EGPD_Input, TEXT("BlendPose_0"));
+	UEdGraphPin* FalsePosePin = FindPosePin(AirGroundBlend, EGPD_Input, TEXT("BlendPose_1"));
+
+	if (!DirPin || !SpeedPin || !WarpAnglePin || !IsFallingPin || !BsXPin || !BsYPin || !WarpInAnglePin || !BlendBoolPin || !TruePosePin || !FalsePosePin)
+	{
+		UE_LOG(LogTemp, Error, TEXT("EncounterAnimAssetBuilder: Failed to resolve ABP_Adventurer pins (Dir=%d Speed=%d Warp=%d Fall=%d BsX=%d BsY=%d WarpIn=%d Bool=%d TrueP=%d FalseP=%d)"),
+			DirPin != nullptr, SpeedPin != nullptr, WarpAnglePin != nullptr, IsFallingPin != nullptr,
+			BsXPin != nullptr, BsYPin != nullptr, WarpInAnglePin != nullptr, BlendBoolPin != nullptr,
+			TruePosePin != nullptr, FalsePosePin != nullptr);
+		return false;
+	}
+
+	DirPin->MakeLinkTo(BsXPin);
+	SpeedPin->MakeLinkTo(BsYPin);
+	WarpAnglePin->MakeLinkTo(WarpInAnglePin);
+	IsFallingPin->MakeLinkTo(BlendBoolPin);
+
+	// Wire Ground branch
+	FindPosePin(BlendSpaceNode, EGPD_Output)->MakeLinkTo(FindPosePin(LocalToComp, EGPD_Input));
+	FindPosePin(LocalToComp, EGPD_Output)->MakeLinkTo(FindPosePin(OrientWarp, EGPD_Input));
+	FindPosePin(OrientWarp, EGPD_Output)->MakeLinkTo(FindPosePin(CompToLocal, EGPD_Input));
+
+	// Wire Air/Ground switch -> Locomotion cache -> UpperBody blend -> DefaultSlot -> Root
+	FindPosePin(LinkedQuinnAir, EGPD_Output)->MakeLinkTo(TruePosePin);
+	FindPosePin(CompToLocal, EGPD_Output)->MakeLinkTo(FalsePosePin);
+	FindPosePin(AirGroundBlend, EGPD_Output)->MakeLinkTo(FindPosePin(SaveLoco, EGPD_Input));
+
+	FindPosePin(UseLocoBase, EGPD_Output)->MakeLinkTo(FindPosePin(LayeredBlend, EGPD_Input, TEXT("BasePose")));
+	FindPosePin(UseLocoUpper, EGPD_Output)->MakeLinkTo(FindPosePin(UpperSlot, EGPD_Input));
+	FindPosePin(UpperSlot, EGPD_Output)->MakeLinkTo(FindPosePin(LayeredBlend, EGPD_Input, TEXT("BlendPoses")));
+	FindPosePin(LayeredBlend, EGPD_Output)->MakeLinkTo(FindPosePin(FullBodySlot, EGPD_Input));
+	FindPosePin(FullBodySlot, EGPD_Output)->MakeLinkTo(FindPosePin(AdvRoot, EGPD_Input));
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AdventurerABP);
+	FKismetEditorUtilities::CompileBlueprint(AdventurerABP);
+	SaveAssetPackage(AdventurerABP);
+
+	const bool bCompiledOk = AdventurerABP->GeneratedClass && AdventurerABP->GeneratedClass->IsChildOf(UAdventurerAnimInstance::StaticClass());
+	UE_LOG(LogTemp, Display, TEXT("ADVENTURER_LOCOMOTION_ASSETS_BUILT BS=%d Samples=%d WalkBwd=%d RunBwd=%d ABP=%d"),
+		LocomotionBS != nullptr, LocomotionBS->GetNumberOfBlendSamples(), WalkBwdSeq != nullptr, RunBwdSeq != nullptr, bCompiledOk);
+	return LocomotionBS && WalkBwdSeq && RunBwdSeq && bCompiledOk;
 #else
 	return false;
 #endif

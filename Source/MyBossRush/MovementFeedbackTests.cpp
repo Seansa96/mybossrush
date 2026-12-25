@@ -15,6 +15,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "Sound/SoundWave.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 namespace MovementFeedbackTests
@@ -147,10 +148,10 @@ bool FPlayerDamageFeedbackTest::RunTest(const FString& Parameters)
 {
 	MovementFeedbackTests::FFixture F;
 	if (!F.Initialize(*this)) return false;
-	UEncounterHUDWidget* HUD = CreateWidget<UEncounterHUDWidget>(F.World, UEncounterHUDWidget::StaticClass());
-	if (!TestNotNull(TEXT("Native HUD"), HUD)) return false;
-	HUD->PlayerHealthBar = NewObject<UProgressBar>(HUD);
-	HUD->PlayerHealthText = NewObject<UTextBlock>(HUD);
+	TStrongObjectPtr<UEncounterHUDWidget> HUD(CreateWidget<UEncounterHUDWidget>(F.World, UEncounterHUDWidget::StaticClass()));
+	if (!TestNotNull(TEXT("Native HUD"), HUD.Get())) return false;
+	HUD->PlayerHealthBar = NewObject<UProgressBar>(HUD.Get());
+	HUD->PlayerHealthText = NewObject<UTextBlock>(HUD.Get());
 	HUD->PlayerHealthText->SetColorAndOpacity(FLinearColor::White);
 	HUD->SetObservedActors(F.Player, F.Boss);
 	HUD->RefreshHUD();
@@ -234,32 +235,32 @@ bool FPlayerGruntSelectionTest::RunTest(const FString& Parameters)
 {
 	MovementFeedbackTests::FFixture F;
 	if (!F.Initialize(*this)) return false;
-	UEncounterHUDWidget* HUD = CreateWidget<UEncounterHUDWidget>(F.World, UEncounterHUDWidget::StaticClass());
-	if (!TestNotNull(TEXT("Native feedback HUD"), HUD)) return false;
+	TStrongObjectPtr<UEncounterHUDWidget> HUD(CreateWidget<UEncounterHUDWidget>(F.World, UEncounterHUDWidget::StaticClass()));
+	if (!TestNotNull(TEXT("Native feedback HUD"), HUD.Get())) return false;
 	HUD->SetObservedActors(F.Player, F.Boss);
-	USoundWave* First = NewObject<USoundWave>(HUD);
-	USoundWave* Second = NewObject<USoundWave>(HUD);
+	USoundWave* First = NewObject<USoundWave>(HUD.Get());
+	USoundWave* Second = NewObject<USoundWave>(HUD.Get());
 	HUD->PlayerHurtSounds = { nullptr, First, First, Second };
 	const FObjectProperty* LastSound = FindFProperty<FObjectProperty>(UEncounterHUDWidget::StaticClass(), TEXT("LastHurtSound"));
 	if (!TestNotNull(TEXT("Last cosmetic sound tracked for cleanup"), LastSound)) return false;
 	F.Health->ApplyDamage(1.f);
-	UObject* Chosen = LastSound->GetObjectPropertyValue_InContainer(HUD);
+	UObject* Chosen = LastSound->GetObjectPropertyValue_InContainer(HUD.Get());
 	TestTrue(TEXT("Random sound is valid despite null and duplicate entries"), Chosen == First || Chosen == Second);
 	F.Health->ApplyDamage(1.f);
-	TestTrue(TEXT("Rapid damage does not choose overlapping grunts"), LastSound->GetObjectPropertyValue_InContainer(HUD) == Chosen);
+	TestTrue(TEXT("Rapid damage does not choose overlapping grunts"), LastSound->GetObjectPropertyValue_InContainer(HUD.Get()) == Chosen);
 	F.Advance(.51f);
 	F.Health->ApplyDamage(1.f);
-	UObject* Next = LastSound->GetObjectPropertyValue_InContainer(HUD);
+	UObject* Next = LastSound->GetObjectPropertyValue_InContainer(HUD.Get());
 	TestTrue(TEXT("Next grunt avoids immediate repetition"), Next && Next != Chosen);
 	F.Advance(.51f);
 	F.Health->SetShield(10.f);
 	F.Health->ApplyDamage(1.f);
-	TestTrue(TEXT("Shield absorption does not grunt"), LastSound->GetObjectPropertyValue_InContainer(HUD) == Next);
+	TestTrue(TEXT("Shield absorption does not grunt"), LastSound->GetObjectPropertyValue_InContainer(HUD.Get()) == Next);
 	F.Health->ResetHealth();
-	TestNull(TEXT("Reset clears the last sound"), LastSound->GetObjectPropertyValue_InContainer(HUD));
+	TestNull(TEXT("Reset clears the last sound"), LastSound->GetObjectPropertyValue_InContainer(HUD.Get()));
 	HUD->PlayerHurtSounds.Empty();
 	F.Health->ApplyDamage(1.f);
-	TestNull(TEXT("Missing audio remains a safe silent fallback"), LastSound->GetObjectPropertyValue_InContainer(HUD));
+	TestNull(TEXT("Missing audio remains a safe silent fallback"), LastSound->GetObjectPropertyValue_InContainer(HUD.Get()));
 	TestTrue(TEXT("Missing audio does not suppress visual feedback"), HUD->GetDamageFeedbackAlpha() > 0.f);
 	return true;
 }

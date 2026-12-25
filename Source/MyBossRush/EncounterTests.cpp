@@ -4,6 +4,7 @@
 #include "AbilityComponent.h"
 #include "AbilityDefinition.h"
 #include "AbilityTreeWidget.h"
+#include "AdventurerAnimInstance.h"
 #include "AdventurerCharacter.h"
 #include "AutoAttackComponent.h"
 #include "CombatStatsComponent.h"
@@ -29,6 +30,8 @@
 #include "EngineUtils.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/BoxComponent.h"
 #include "Components/ProgressBar.h"
@@ -1665,6 +1668,134 @@ bool FEncounterSnappyMovementAndTargetFacingTest::RunTest(const FString& Paramet
 	TickWorld(0.50f);
 	TestTrue(TEXT("Sevarog cleanly killed by Bleed DoT without crashing"), Boss->Health->IsDead());
 	TestFalse(TEXT("All boss statuses cleared on death"), Boss->StatusComponent->HasStatus(TEXT("Rend")) || Boss->StatusComponent->HasStatus(TEXT("ShacklesPower")));
+
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterDirectionalLocomotionTest, "MyBossRush.Encounter.Animation.DirectionalStrafeAndBackpedal", EncounterTests::Flags)
+bool FEncounterDirectionalLocomotionTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify 2D BlendSpace, backpedal sequences, and reparented ABP_Adventurer load cleanly
+	UBlendSpace* LocomotionBS = LoadObject<UBlendSpace>(nullptr, TEXT("/Game/Animations/Adventurer/BS_Adventurer_Locomotion.BS_Adventurer_Locomotion"));
+	UAnimSequence* WalkBwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Animations/Adventurer/MF_Walk_Bwd.MF_Walk_Bwd"));
+	UAnimSequence* RunBwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Animations/Adventurer/MF_Run_Bwd.MF_Run_Bwd"));
+	UClass* AdvAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Animations/Adventurer/ABP_Adventurer.ABP_Adventurer_C"));
+	UClass* AdvBPClass = LoadClass<AAdventurerCharacter>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_Adventurer.BP_Adventurer_C"));
+
+	if (!TestNotNull(TEXT("BS_Adventurer_Locomotion loaded"), LocomotionBS) ||
+		!TestNotNull(TEXT("MF_Walk_Bwd loaded"), WalkBwd) ||
+		!TestNotNull(TEXT("MF_Run_Bwd loaded"), RunBwd) ||
+		!TestNotNull(TEXT("ABP_Adventurer_C loaded"), AdvAnimClass) ||
+		!TestNotNull(TEXT("BP_Adventurer_C loaded"), AdvBPClass))
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("ABP_Adventurer inherits from UAdventurerAnimInstance"), AdvAnimClass->IsChildOf(UAdventurerAnimInstance::StaticClass()));
+	TestTrue(TEXT("MF_Walk_Bwd plays in reverse for backpedaling"), WalkBwd->RateScale < 0.0f);
+	TestTrue(TEXT("MF_Run_Bwd plays in reverse for backpedaling"), RunBwd->RateScale < 0.0f);
+	TestTrue(TEXT("BS_Adventurer_Locomotion has 2D directional samples"), LocomotionBS->GetBlendSamples().Num() >= 15);
+	TestEqual(TEXT("BlendSpace X axis Min is -180"), LocomotionBS->GetBlendParameter(0).Min, -180.0f, 0.01f);
+	TestEqual(TEXT("BlendSpace X axis Max is +180"), LocomotionBS->GetBlendParameter(0).Max, 180.0f, 0.01f);
+	TestTrue(TEXT("BlendSpace Direction axis wraps seamlessly across +-180"), LocomotionBS->GetBlendParameter(0).bWrapInput);
+	TestEqual(TEXT("BlendSpace Y axis Max is 600"), LocomotionBS->GetBlendParameter(1).Max, 600.0f, 0.01f);
+
+	// 2. Spawn BP_Adventurer and verify directional BlendSpace inputs & OrientationWarping pose evaluation
+	UWorld::InitializationValues Values;
+	Values.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+	if (!TestNotNull(TEXT("Locomotion anim test world created"), World)) return false;
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAdventurerCharacter* Adv = World->SpawnActor<AAdventurerCharacter>(AdvBPClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("BP_Adventurer spawned"), Adv))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+	World->GetWorldSettings()->NotifyMatchStarted();
+
+	USkeletalMeshComponent* Mesh = Adv->GetMesh();
+	UCharacterMovementComponent* Move = Adv->GetCharacterMovement();
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	UAdventurerAnimInstance* AnimInst = Cast<UAdventurerAnimInstance>(Mesh->GetAnimInstance());
+	if (!TestNotNull(TEXT("BP_Adventurer runs UAdventurerAnimInstance"), AnimInst))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	auto StepAnimWithVelocity = [&](const FVector& Vel, EMovementMode Mode, float Seconds)
+	{
+		Adv->SetActorRotation(FRotator::ZeroRotator);
+		Move->SetMovementMode(Mode);
+		while (Seconds > KINDA_SMALL_NUMBER)
+		{
+			const float Step = FMath::Min(Seconds, 0.02f);
+			Move->Velocity = Vel;
+			Mesh->TickAnimation(Step, false);
+			Mesh->RefreshBoneTransforms();
+			Seconds -= Step;
+		}
+	};
+
+	// Forward (+X)
+	StepAnimWithVelocity(FVector(600.0f, 0.0f, 0.0f), MOVE_Walking, 0.35f);
+	TestTrue(TEXT("Forward movement sets bIsMoving"), AnimInst->bIsMoving);
+	TestEqual(TEXT("Forward GroundSpeed is 600"), AnimInst->GroundSpeed, 600.0f, 1.0f);
+	TestEqual(TEXT("Forward LocomotionDirection is ~0 deg"), AnimInst->LocomotionDirection, 0.0f, 1.0f);
+	TestEqual(TEXT("Forward OrientationWarpingAngle is ~0 deg"), AnimInst->OrientationWarpingAngle, 0.0f, 1.0f);
+	const float FwdPelvisYaw = Mesh->GetBoneQuaternion(TEXT("pelvis"), EBoneSpaces::ComponentSpace).Rotator().Yaw;
+
+	// Strafe Right (+Y while facing +X)
+	StepAnimWithVelocity(FVector(0.0f, 600.0f, 0.0f), MOVE_Walking, 0.50f);
+	TestEqual(TEXT("Strafe Right LocomotionDirection is +90 deg"), AnimInst->LocomotionDirection, 90.0f, 1.0f);
+	TestEqual(TEXT("Strafe Right OrientationWarpingAngle clamps to +MaxStrafeWarpDegrees"), AnimInst->OrientationWarpingAngle, AnimInst->MaxStrafeWarpDegrees, 1.0f);
+	const float RightPelvisYaw = Mesh->GetBoneQuaternion(TEXT("pelvis"), EBoneSpaces::ComponentSpace).Rotator().Yaw;
+
+	// Strafe Left (-Y while facing +X)
+	StepAnimWithVelocity(FVector(0.0f, -600.0f, 0.0f), MOVE_Walking, 0.50f);
+	TestEqual(TEXT("Strafe Left LocomotionDirection is -90 deg"), AnimInst->LocomotionDirection, -90.0f, 1.0f);
+	TestEqual(TEXT("Strafe Left OrientationWarpingAngle clamps to -MaxStrafeWarpDegrees"), AnimInst->OrientationWarpingAngle, -AnimInst->MaxStrafeWarpDegrees, 1.0f);
+	const float LeftPelvisYaw = Mesh->GetBoneQuaternion(TEXT("pelvis"), EBoneSpaces::ComponentSpace).Rotator().Yaw;
+
+	// Verify OrientationWarping actually rotates the lower body (pelvis) in opposite directions for Left vs Right strafe!
+	const float RightVsFwdDelta = FMath::FindDeltaAngleDegrees(FwdPelvisYaw, RightPelvisYaw);
+	const float LeftVsFwdDelta = FMath::FindDeltaAngleDegrees(FwdPelvisYaw, LeftPelvisYaw);
+	TestTrue(TEXT("Strafe Right visibly rotates pelvis positively relative to Forward"), RightVsFwdDelta > 25.0f);
+	TestTrue(TEXT("Strafe Left visibly rotates pelvis negatively relative to Forward"), LeftVsFwdDelta < -25.0f);
+
+	// Straight Backpedal (-X while facing +X)
+	StepAnimWithVelocity(FVector(-600.0f, 0.0f, 0.0f), MOVE_Walking, 0.35f);
+	TestTrue(TEXT("Backpedal LocomotionDirection is ~+-180 deg"), FMath::Abs(AnimInst->LocomotionDirection) > 178.0f);
+	TestEqual(TEXT("Straight Backpedal OrientationWarpingAngle is ~0 deg"), AnimInst->OrientationWarpingAngle, 0.0f, 1.0f);
+
+	// Diagonal Back-Right (-X, +Y while facing +X)
+	StepAnimWithVelocity(FVector(-424.26f, 424.26f, 0.0f), MOVE_Walking, 0.25f);
+	TestEqual(TEXT("Diagonal Back-Right LocomotionDirection is +135 deg"), AnimInst->LocomotionDirection, 135.0f, 1.5f);
+	TestEqual(TEXT("Diagonal Back-Right OrientationWarpingAngle is -45 deg"), AnimInst->OrientationWarpingAngle, -45.0f, 1.5f);
+
+	// Airborne (Falling hands off to ABP_Quinn and zeroes warp)
+	StepAnimWithVelocity(FVector(0.0f, 600.0f, -100.0f), MOVE_Falling, 0.15f);
+	TestTrue(TEXT("Falling sets bIsFalling"), AnimInst->bIsFalling);
+	TestEqual(TEXT("Falling zeroes OrientationWarpingAngle"), AnimInst->OrientationWarpingAngle, 0.0f, 0.1f);
+
+	// Idle
+	StepAnimWithVelocity(FVector::ZeroVector, MOVE_Walking, 0.15f);
+	TestFalse(TEXT("Idle clears bIsMoving"), AnimInst->bIsMoving);
+	TestEqual(TEXT("Idle zeroes LocomotionDirection"), AnimInst->LocomotionDirection, 0.0f, 0.1f);
+	TestEqual(TEXT("Idle zeroes OrientationWarpingAngle"), AnimInst->OrientationWarpingAngle, 0.0f, 0.1f);
 
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);

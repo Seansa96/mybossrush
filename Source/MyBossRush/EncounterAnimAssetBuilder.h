@@ -21,4 +21,8 @@ public:
 	/** Creates new commerce layouts only; never rebuilds or replaces existing authored trees. */
 	UFUNCTION(BlueprintCallable, Category="Encounter|Editor")
 	static bool BuildCommerceUIAssets();
+
+	/** Creates 2D directional locomotion BlendSpace (with backpedal clips) and wires Orientation Warping into ABP_Adventurer without touching sword swing montages. */
+	UFUNCTION(BlueprintCallable, Category = "Encounter|Editor")
+	static bool BuildAdventurerLocomotionAssets();
 };
