@@ -20,6 +20,10 @@ class MYBOSSRUSH_API UHealthComponent : public UActorComponent
 public:
 	UHealthComponent();
 
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDamageDealt, AActor*, FVector, float);
+	FDamageDealt OnDamageDealt;
+	float ApplyDamageFrom(AActor* Source, float Amount);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "1.0", UIMin = "10.0", UIMax = "5000.0"))
 	float MaxHealth;
 

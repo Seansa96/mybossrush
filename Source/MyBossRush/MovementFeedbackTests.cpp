@@ -8,6 +8,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/ProgressBar.h"
+#include "Components/CanvasPanel.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -262,6 +263,30 @@ bool FPlayerGruntSelectionTest::RunTest(const FString& Parameters)
 	F.Health->ApplyDamage(1.f);
 	TestNull(TEXT("Missing audio remains a safe silent fallback"), LastSound->GetObjectPropertyValue_InContainer(HUD.Get()));
 	TestTrue(TEXT("Missing audio does not suppress visual feedback"), HUD->GetDamageFeedbackAlpha() > 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatTextTest, "MyBossRush.Feedback.CombatText", MovementFeedbackTests::Flags)
+bool FCombatTextTest::RunTest(const FString& Parameters)
+{
+	MovementFeedbackTests::FFixture F;
+	if (!F.Initialize(*this)) return false;
+	auto* Class = LoadClass<UEncounterHUDWidget>(nullptr, TEXT("/Game/UI/WBP_EncounterHUD.WBP_EncounterHUD_C"));
+	if (!TestNotNull(TEXT("Encounter HUD class"), Class)) return false;
+	auto* HUD = CreateWidget<UEncounterHUDWidget>(F.World, Class);
+	if (!TestNotNull(TEXT("HUD"), HUD)) return false;
+	HUD->SetObservedActors(F.Player, F.Boss);
+	HUD->PlayerHurtSounds.Empty();
+	auto* Layer = HUD->CombatTextLayer.Get();
+	if (!TestNotNull(TEXT("Combat text canvas"), Layer)) return false;
+	F.Health->SetShield(5.f);
+	F.Health->ApplyDamage(5.f);
+	TestEqual(TEXT("No HP lost"), Layer->GetChildrenCount(), 0);
+	F.Health->ApplyDamage(7.f);
+	F.Boss->Health->ApplyDamageFrom(F.Player, 15.f);
+	TestEqual(TEXT("Incoming and outgoing lines"), Layer->GetChildrenCount(), 2);
+	F.Health->ResetHealth();
+	TestEqual(TEXT("Rematch clears both"), Layer->GetChildrenCount(), 0);
 	return true;
 }
 

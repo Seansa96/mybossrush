@@ -66,6 +66,19 @@ struct FActionBarSlotView
 	int32 ProcRequired = 0;
 };
 
+USTRUCT(BlueprintType)
+struct FDamageTextRegion
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text") bool bEnabled = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text") FVector2D Offset = FVector2D::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text", meta=(ClampMin="40", UIMin="40", UIMax="600")) FVector2D Size = FVector2D(180,160);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text") FLinearColor Color = FLinearColor(1.f,.79f,.2f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text") FSlateFontInfo Font;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Text", meta=(ClampMin=".1", UIMin=".3", UIMax="3")) float Lifetime = 1.1f;
+	FDamageTextRegion(bool bIncoming = false);
+};
+
 UCLASS(Blueprintable)
 class MYBOSSRUSH_API UEncounterHUDWidget : public UUserWidget
 {
@@ -77,6 +90,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void SetObservedActors(APawn* InPlayer, ATestEncounterBoss* InBoss);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Combat Text") FDamageTextRegion DamageDealt;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Combat Text") FDamageTextRegion DamageTaken = FDamageTextRegion(true);
+	UPROPERTY(BlueprintReadOnly, Category="HUD|Combat Text", meta=(BindWidgetOptional)) TObjectPtr<class UCanvasPanel> CombatTextLayer;
 
 	UFUNCTION(BlueprintPure, Category="HUD|Hit Feedback") float GetDamageFeedbackAlpha() const;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD|Hit Feedback") bool bEnableDamageFeedback = true;
@@ -381,6 +398,19 @@ private:
 	void ApplyStyleColors();
 	void BindPlayerHealth();
 	void ClearDamageFeedback();
+	struct FDamageLine
+	{
+		TWeakObjectPtr<UTextBlock> Text;
+		TWeakObjectPtr<AActor> Target;
+		FVector Location;
+		bool bIncoming;
+		float Age;
+	};
+	TArray<FDamageLine> DamageLines;
+	void ShowDamage(AActor* Target, FVector Location, float Amount);
+	void UpdateDamageLines(const FGeometry& Geometry, float Delta);
+	void RemoveDamageLine(int32 Index);
+	virtual bool Initialize() override;
 	UFUNCTION() void HandlePlayerDamage(UHealthComponent* Health, float HealthDamage, float ShieldDamage);
 	UFUNCTION() void HandlePlayerHealthReset(UHealthComponent* Health);
 	TWeakObjectPtr<UHealthComponent> FeedbackHealth;
