@@ -7,6 +7,9 @@ foreach($name in @('Strike','Flourish','Rend','Interrupt','Dash','Defense','Pois
     if(-not (Test-Path "$root/Saved/FreePresentationVerification/Content/UI/Icons/Adventurer/T_Adventurer_$name.uasset")) {exit 1}
 }
 $dll='Binaries/Win64/UnrealEditor-MyBossRush.dll'
+foreach($name in @('TrainingSword','IronSword','ChampionBlade','VanguardChest','SwiftBoots')) {
+    if(-not (Test-Path "$root/Saved/FreePresentationVerification/Content/UI/Icons/Equipment/T_Gear_$name.uasset")) {exit 1}
+}
 if(-not (Test-Path "$root/$dll") -or -not (Test-Path "$root/Saved/FreePresentationVerification/$dll")) {exit 1}
 if((Get-FileHash "$root/$dll").Hash -ne (Get-FileHash "$root/Saved/FreePresentationVerification/$dll").Hash) {exit 1}
 exit 0

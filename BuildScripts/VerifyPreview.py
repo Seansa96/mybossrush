@@ -20,3 +20,7 @@ boss=unreal.get_default_object(a.load_blueprint_class('/Game/Blueprints/Encounte
 for name in ['soul_cast_effect','soul_impact_effect','cataclysm_channel_effect','cataclysm_blast_effect','shackles_pulse_effect']:
     assert boss.get_editor_property(name).get_editor_property('particle'),name
 unreal.log('PREVIEW_PERSISTENCE_VERIFIED: eight icons, merchant, runestone and five spell effects')
+for name in ['TrainingSword','IronSword','ChampionBlade','VanguardChest','SwiftBoots']:
+    definition=a.load_asset('/Game/Testing/DA_'+name)
+    assert definition.get_editor_property('icon').get_path_name().startswith('/Game/UI/Icons/Equipment/')
+unreal.log('EQUIPMENT_ICON_PERSISTENCE_VERIFIED')
