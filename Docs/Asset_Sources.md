@@ -1,5 +1,9 @@
 # Third-Party Asset Sources & Audition Record
 
+## Fortified Courtyard Preview
+
+[Kenney Castle Kit](https://kenney.nl/assets/castle-kit), CC0: selected walls, pillars, towers, banners, trees, rocks and hills. Originals and archive stay at `D:/GameAssetLibrary/Licensed/Environment/KenneyCastle`; no full pack enters Git. Reacquire with `Scripts/SetupCourtyardAssets.ps1`. See [Courtyard.md](Courtyard.md) for import commands, preview launcher, pinned archive hash and preservation rules. Existing Unreal Starter Content supplies the paving texture. This environment pass does not replace the sword, vendor character or runestone gameplay actors.
+
 Imported third-party originals are stored in separate folders under `Content/ThirdParty/` and `Content/ParagonSevarog/`. Download archives, new sound packs, and private references live outside Git in `D:\GameAssetLibrary`. Existing project template assets (`ABP_Quinn`, `ABP_Manny`, `SKM_Quinn`, `ThirdPersonMap`) are preserved unmodified.
 
 ## 1. Player Weapon — Medieval Knight Arming Sword
