@@ -24,7 +24,7 @@ for asset in equipment_source.glob('*.uasset'):
     if not (equipment_target/asset.name).exists():
         shutil.copy2(asset,equipment_target/asset.name)
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/Game/UI/Icons/Equipment'],True)
-for name in ['InstallAdventurerIcons.py','InstallEquipmentIcons.py','InstallSevarogPresentation.py','InstallMerchant.py']:
+for name in ['InstallAdventurerIcons.py','InstallEquipmentIcons.py','InstallSevarogPresentation.py','InstallRuneStone.py','InstallMerchant.py']:
     runpy.run_path(str(source/'BuildScripts'/name))
 assets=unreal.EditorAssetLibrary
 for name in ['Strike','Flourish','Rend','Interrupt','Dash','Defense','Poise','Rage']:

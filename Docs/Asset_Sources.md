@@ -1,5 +1,9 @@
 # Third-Party Asset Sources & Audition Record
 
+## Selected Fantasy Runestone
+
+Low Poly Fantasy Rune Stone by Danciu Cristian-Alexa, **CC BY 4.0**, supplied by the user from Sketchfab. This is not CC0. Source, required credit, changes and installation are recorded in [Runestone_Credits.md](Runestone_Credits.md). Original FBX/textures remain at D:/GameAssetLibrary/Licensed/Props/DanciuRuneStone; the preview installer replaces the old courtyard pillar without changing collision or encounter rules.
+
 ## Quartermaster Merchant
 
 [Mint Medieval Merchant](https://mint.gg/free-3d-models/medieval-merchant-character), publisher-declared CC0. The original GLB, extracted textures and converted FBX stay at D:/GameAssetLibrary/Licensed/Characters/MintMerchant. Reacquire with BuildScripts/SetupMerchant.ps1; conversion and non-destructive preview installation are documented in [Quartermaster_Model.md](Quartermaster_Model.md). Static model only; integrated display base retained.

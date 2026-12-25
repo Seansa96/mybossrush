@@ -6,7 +6,7 @@ for name in ['Strike','Flourish','Rend','Interrupt','Dash','Defense','Poise','Ra
     assert definition.get_editor_property('icon').get_path_name().startswith('/Game/UI/Icons/Adventurer/')
 for bp, expected in [
     ('BP_EncounterVendor','/Game/Characters/Quartermaster/Merchant'),
-    ('BP_ShacklesRunestone','/Game/Environment/Courtyard/wall_pillar')]:
+    ('BP_ShacklesRunestone','/Game/Environment/RuneStone/rune_stone_low')]:
     cls=a.load_blueprint_class('/Game/Blueprints/Encounter/'+bp)
     cdo=unreal.get_default_object(cls)
     assert cdo.get_editor_property('visual_mesh').get_path_name().startswith(expected),bp
@@ -24,3 +24,13 @@ for name in ['TrainingSword','IronSword','ChampionBlade','VanguardChest','SwiftB
     definition=a.load_asset('/Game/Testing/DA_'+name)
     assert definition.get_editor_property('icon').get_path_name().startswith('/Game/UI/Icons/Equipment/')
 unreal.log('EQUIPMENT_ICON_PERSISTENCE_VERIFIED')
+rune_material=a.load_asset('/Game/Environment/RuneStone/M_RuneStone')
+assert rune_material
+assert 'RuneGlowStrength' in [str(n) for n in unreal.MaterialEditingLibrary.get_scalar_parameter_names(rune_material)]
+rune=unreal.get_default_object(a.load_blueprint_class('/Game/Blueprints/Encounter/BP_ShacklesRunestone'))
+mesh=rune.get_editor_property('visual_mesh')
+transform=rune.get_editor_property('visual_transform')
+capsule=rune.get_component_by_class(unreal.CapsuleComponent)
+bottom=unreal.MathLibrary.transform_location(transform,mesh.get_bounding_box().min).z
+assert abs(bottom+capsule.get_unscaled_capsule_half_height())<.5
+unreal.log('RUNE_STONE_PERSISTENCE_VERIFIED')
