@@ -43,7 +43,6 @@ Content/ThirdParty/WoW/
 Content/ThirdParty/FreePacks/
 Content/Audio/Combat/FreePackAudition/
 Content/Audio/Combat/PlayerHurt/
-Content/Environment/Courtyard/
 
 # Generated temp media & raw archives (never push to GitHub)
 __pycache__/
