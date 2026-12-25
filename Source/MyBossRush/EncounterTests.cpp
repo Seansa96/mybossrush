@@ -1165,11 +1165,13 @@ bool FEncounterSlice2AbilitiesInterruptAndHUDTest::RunTest(const FString& Parame
 	TestEqual(TEXT("Rage boosts Strike damage to 7.5"), Boss->Health->CurrentHealth, BossHPBeforeRageStrike - 7.5f, 0.05f);
 	TestEqual(TEXT("Rage lifesteal heals 50% of 7.5 = 3.75 HP"), PlayerHealth->CurrentHealth, HPBeforeRageStrike + 3.75f, 0.05f);
 
-	// 7. Sevarog Interruptible Soul Bolt + Off-GCD Adventurer's Interrupt
+	// 7. Sevarog Interruptible Soul Bolt + Off-GCD Adventurer's Interrupt + SoulBoltCooldown
 	Boss->WindupDuration = 0.20f;
 	Boss->RecoveryDuration = 0.20f;
+	Boss->ConeDamage = 0.0f;
 	Boss->SoulBoltCastDuration = 1.50f;
 	Boss->ConeAttacksBeforeSoulBolt = 1;
+	Boss->SoulBoltCooldown = 15.0f;
 	Boss->ResetEncounter(Adv);
 	Boss->SetEncounterActive(true);
 	TickWorld(0.45f); // Cone #1 (0.20s) + Recovery (0.20s) -> enters Soul Bolt cast
@@ -1184,6 +1186,9 @@ bool FEncounterSlice2AbilitiesInterruptAndHUDTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Interrupt enters 12s cooldown"), Abilities->GetAbilityCooldownRemaining(Interrupt) > 11.0f);
 	TickWorld(0.20f);
 	TestEqual(TEXT("Interrupted Soul Bolt dealt 0 damage"), PlayerHealth->CurrentHealth, HPBeforeInterrupt, 0.05f);
+	TickWorld(0.45f); // Cone #2 + Recovery: SoulBoltCooldown prevents immediate re-cast
+	TestFalse(TEXT("SoulBoltCooldown prevents back-to-back Soul Bolt recast"), Boss->IsCurrentCastInterruptible());
+	Boss->SetEncounterActive(false);
 
 	// 8. Verify WBP_EncounterHUD binds ActionBarBox, PlayerBuffsBox, TargetDebuffsBox and exposes live data views
 	TickWorld(0.85f);

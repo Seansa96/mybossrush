@@ -184,6 +184,8 @@ public:
 	float SoulBoltDamage = 35.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|SoulCast", meta=(ClampMin="1", UIMin="1", UIMax="5"))
 	int32 ConeAttacksBeforeSoulBolt = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|SoulCast", meta=(ClampMin="1.0", UIMin="5.0", UIMax="20.0"))
+	float SoulBoltCooldown = 15.0f;
 
 	// Ability 1: Grand Cataclysm (every 60s, 5s purple haze channel -> 40% Adventurer HP flat blast)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|GrandCataclysm")
@@ -433,6 +435,7 @@ private:
 	float NextCataclysmTime = 60.0f;
 	float NextShacklesTime = 28.0f;
 	float NextShadowLaserTime = 9.0f;
+	float NextSoulBoltTime = 0.0f;
 	float NextSequentialLaserTimer = 0.0f;
 	float ShacklesPulseElapsed = 0.0f;
 	float GroundZ = 0.0f;

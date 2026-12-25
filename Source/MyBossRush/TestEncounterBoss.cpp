@@ -507,6 +507,7 @@ void ATestEncounterBoss::ResetEncounter(APawn* Player)
 	NextCataclysmTime = FirstCataclysmDelay;
 	NextShacklesTime = FirstShacklesDelay;
 	NextShadowLaserTime = FirstShadowLaserDelay;
+	NextSoulBoltTime = 0.0f;
 	RemainingSequentialLasers = 0;
 	NextSequentialLaserTimer = 0.0f;
 	ActiveSequentialLaser = nullptr;
@@ -648,7 +649,7 @@ bool ATestEncounterBoss::TryStartPriorityScheduledAbility()
 	}
 
 	// Priority 4: Interruptible Soul Bolt after configured Cone attacks
-	if (bEnableSoulBoltCast && ConesCompletedSinceSoulBolt >= FMath::Max(1, ConeAttacksBeforeSoulBolt))
+	if (bEnableSoulBoltCast && EncounterElapsed >= NextSoulBoltTime && ConesCompletedSinceSoulBolt >= FMath::Max(1, ConeAttacksBeforeSoulBolt))
 	{
 		bChasingForCone = false;
 		BeginSoulBoltCast();
@@ -738,6 +739,7 @@ void ATestEncounterBoss::BeginWindup()
 void ATestEncounterBoss::BeginSoulBoltCast()
 {
 	if (!IsValid(TargetPlayer)) return;
+	NextSoulBoltTime = EncounterElapsed + FMath::Max(1.0f, SoulBoltCooldown);
 	const FVector Direction = TargetPlayer->GetActorLocation() - GetActorLocation();
 	SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw, 0.0f));
 	ActiveAttackType = EBossAttackType::SoulBolt;
