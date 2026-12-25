@@ -1,5 +1,9 @@
 # Third-Party Asset Sources & Audition Record
 
+## Quartermaster Merchant
+
+[Mint Medieval Merchant](https://mint.gg/free-3d-models/medieval-merchant-character), publisher-declared CC0. The original GLB, extracted textures and converted FBX stay at D:/GameAssetLibrary/Licensed/Characters/MintMerchant. Reacquire with Scripts/SetupMerchant.ps1; conversion and non-destructive preview installation are documented in [Quartermaster_Model.md](Quartermaster_Model.md). Static model only; integrated display base retained.
+
 ## Fortified Courtyard Preview
 
 [Kenney Castle Kit](https://kenney.nl/assets/castle-kit), CC0: selected walls, pillars, towers, banners, trees, rocks and hills. Originals and archive stay at `D:/GameAssetLibrary/Licensed/Environment/KenneyCastle`; no full pack enters Git. Reacquire with `Scripts/SetupCourtyardAssets.ps1`. See [Courtyard.md](Courtyard.md) for import commands, preview launcher, pinned archive hash and preservation rules. Existing Unreal Starter Content supplies the paving texture. This environment pass does not replace the sword, vendor character or runestone gameplay actors.
