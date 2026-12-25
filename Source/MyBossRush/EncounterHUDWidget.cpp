@@ -799,30 +799,38 @@ void UEncounterHUDWidget::RefreshActionBar()
 			Sizer->SetHeightOverride(ActionBarSlotSize);
 
 			UBorder* Frame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-			Frame->SetPadding(FMargin(4.0f, 3.0f));
-			Frame->SetHorizontalAlignment(HAlign_Center);
-			Frame->SetVerticalAlignment(VAlign_Center);
+			Frame->SetPadding(FMargin(0.f));
+			Frame->SetHorizontalAlignment(HAlign_Fill);
+			Frame->SetVerticalAlignment(VAlign_Fill);
 
 			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			Label->SetJustification(ETextJustify::Center);
 			Label->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 			Label->SetShadowOffset(FVector2D(1.0f, 1.0f));
 			Label->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
-			FSlateFontInfo Font = Label->GetFont();
-			Font.Size = 10;
+			FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", 11);
+			Font.OutlineSettings.OutlineSize = 2;
 			Label->SetFont(Font);
 
 			UOverlay* Overlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 			UImage* Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-			Overlay->AddChildToOverlay(Icon);
+			UOverlaySlot* Art = Overlay->AddChildToOverlay(Icon);
+			Art->SetHorizontalAlignment(HAlign_Fill);
+			Art->SetVerticalAlignment(VAlign_Fill);
 			UOverlaySlot* LabelSlot = Overlay->AddChildToOverlay(Label);
 			LabelSlot->SetHorizontalAlignment(HAlign_Center);
-			LabelSlot->SetVerticalAlignment(VAlign_Bottom);
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+			LabelSlot->SetPadding(FMargin(0, 6, 0, 0));
 			UTextBlock* Hotkey = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			Hotkey->SetText(FText::AsNumber(i + 1));
 			Hotkey->SetShadowOffset(FVector2D(1.f, 1.f));
-			FSlateFontInfo KeyFont = Hotkey->GetFont(); KeyFont.Size = 10; Hotkey->SetFont(KeyFont);
-			Overlay->AddChildToOverlay(Hotkey)->SetHorizontalAlignment(HAlign_Left);
+			Font.Size = 10;
+			Hotkey->SetFont(Font);
+			Hotkey->SetColorAndOpacity(FLinearColor::White);
+			UOverlaySlot* Key = Overlay->AddChildToOverlay(Hotkey);
+			Key->SetHorizontalAlignment(HAlign_Right);
+			Key->SetVerticalAlignment(VAlign_Top);
+			Key->SetPadding(FMargin(0, 1, 4, 0));
 			Frame->AddChild(Overlay);
 			Sizer->AddChild(Frame);
 			if (UHorizontalBoxSlot* HSlot = ActionBarBox->AddChildToHorizontalBox(Sizer))
@@ -858,7 +866,8 @@ void UEncounterHUDWidget::RefreshActionBar()
 				Widgets.LastIconVisibility = IconVis;
 				Widgets.Icon->SetVisibility(IconVis);
 			}
-			const FLinearColor IconTint = Data.bIsUsable ? FLinearColor::White : FLinearColor(.4f, .4f, .4f, 1.f);
+			const FLinearColor IconTint = Data.bIsOnCooldown ? FLinearColor(.22f,.22f,.22f,1.f)
+				: Data.bIsUsable ? FLinearColor::White : FLinearColor(.4f, .4f, .4f, 1.f);
 			if (!Widgets.bInitialized || !Widgets.LastIconTint.Equals(IconTint, 0.002f))
 			{
 				Widgets.LastIconTint = IconTint;
@@ -868,7 +877,7 @@ void UEncounterHUDWidget::RefreshActionBar()
 
 		if (!Data.bHasAbility)
 		{
-			const FString EmptyLabel = FString::Printf(TEXT("[%d]\n--"), i + 1);
+			const FString EmptyLabel;
 			const FLinearColor EmptyTextColor(0.55f, 0.55f, 0.58f, 0.8f);
 			if (!Widgets.bInitialized || !Widgets.LastFrameColor.Equals(ActionBarEmptyColor, 0.002f))
 			{
@@ -897,8 +906,9 @@ void UEncounterHUDWidget::RefreshActionBar()
 		if (Data.bIsOnCooldown)
 		{
 			BgColor = ActionBarCooldownColor;
-			BottomLine = FString::Printf(TEXT("%.1fs"), Data.CooldownRemaining);
-			TextColor = FLinearColor(0.85f, 0.85f, 0.85f, 1.0f);
+			BottomLine = Data.CooldownRemaining >= 10.f
+				? FString::FromInt(FMath::CeilToInt(Data.CooldownRemaining))
+				: FString::Printf(TEXT("%.1f"), FMath::Max(.1f, Data.CooldownRemaining));
 		}
 		else if (Data.bInterruptAlertActive)
 		{
@@ -942,6 +952,14 @@ void UEncounterHUDWidget::RefreshActionBar()
 		}
 		if (!Widgets.bInitialized || Widgets.LastLabel != FinalLabel)
 		{
+			FSlateFontInfo Font = Widgets.Label->GetFont();
+			const int32 Size = Data.Icon && Data.bIsOnCooldown ? FMath::RoundToInt(ActionBarSlotSize * .27f)
+				: FMath::Clamp(FMath::RoundToInt(ActionBarSlotSize * .16f), 7, 12);
+			if (Font.Size != Size)
+			{
+				Font.Size = Size;
+				Widgets.Label->SetFont(Font);
+			}
 			Widgets.LastLabel = FinalLabel;
 			Widgets.Label->SetText(FText::FromString(FinalLabel));
 		}
