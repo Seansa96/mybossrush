@@ -1797,6 +1797,32 @@ bool FEncounterDirectionalLocomotionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Idle zeroes LocomotionDirection"), AnimInst->LocomotionDirection, 0.0f, 0.1f);
 	TestEqual(TEXT("Idle zeroes OrientationWarpingAngle"), AnimInst->OrientationWarpingAngle, 0.0f, 0.1f);
 
+	// 3. Combined check: Codex wide-arc sword swing (AM_OpenArc on UpperBody) blends cleanly over 2D strafing + OrientationWarping
+	UAnimMontage* OpenArcMoving = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArc.AM_OpenArc"));
+	UAnimMontage* OpenArcPlanted = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Animations/Adventurer/AM_OpenArcPlanted.AM_OpenArcPlanted"));
+	if (TestNotNull(TEXT("AM_OpenArc (UpperBody) loaded"), OpenArcMoving) &&
+		TestNotNull(TEXT("AM_OpenArcPlanted (DefaultSlot) loaded"), OpenArcPlanted))
+	{
+		StepAnimWithVelocity(FVector(0.0f, 600.0f, 0.0f), MOVE_Walking, 0.40f);
+		const FVector StrafeIdleHandR = Mesh->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::ComponentSpace);
+		AnimInst->Montage_Play(OpenArcMoving, 1.0f);
+		float PeakHandDelta = 0.0f;
+		float SwingPelvisYaw = FwdPelvisYaw;
+		for (int32 Sample = 0; Sample < 10; ++Sample)
+		{
+			StepAnimWithVelocity(FVector(0.0f, 600.0f, 0.0f), MOVE_Walking, 0.04f);
+			const float Delta = FVector::Dist(StrafeIdleHandR, Mesh->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::ComponentSpace));
+			if (Delta > PeakHandDelta)
+			{
+				PeakHandDelta = Delta;
+				SwingPelvisYaw = Mesh->GetBoneQuaternion(TEXT("pelvis"), EBoneSpaces::ComponentSpace).Rotator().Yaw;
+			}
+		}
+		const float SwingPelvisVsFwd = FMath::FindDeltaAngleDegrees(FwdPelvisYaw, SwingPelvisYaw);
+		TestTrue(TEXT("AM_OpenArc UpperBody swing sweeps hand_r cleanly while strafing"), PeakHandDelta > 20.0f);
+		TestTrue(TEXT("Lower body preserves OrientationWarping strafe yaw during AM_OpenArc swing"), SwingPelvisVsFwd > 25.0f);
+	}
+
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
 	return true;

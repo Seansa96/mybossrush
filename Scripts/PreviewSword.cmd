@@ -1,6 +1,6 @@
 @echo off
 setlocal
-pushd "%~dp0..\Saved\FreePresentationVerification" || exit /b 1
+pushd "%~dp0.." || exit /b 1
 echo Choose auto-attack speed: 1 normal, 2 double, 3 triple, 4 quadruple
 choice /c 1234 /n
 set "speed=%errorlevel%"
