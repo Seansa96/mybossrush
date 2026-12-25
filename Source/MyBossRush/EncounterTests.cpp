@@ -1992,6 +1992,9 @@ bool FEncounterSevarogVoiceSystemTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Cataclysm_02.VO_Sevarog_Cataclysm_02"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_01.VO_Sevarog_Shackles_01"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_02.VO_Sevarog_Shackles_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_01.VO_Sevarog_ShacklesBroken_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_02.VO_Sevarog_ShacklesBroken_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_03.VO_Sevarog_ShacklesBroken_03"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_01.VO_Sevarog_ShadowLaser_01"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_02.VO_Sevarog_ShadowLaser_02"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_03.VO_Sevarog_ShadowLaser_03"),
@@ -2027,9 +2030,12 @@ bool FEncounterSevarogVoiceSystemTest::RunTest(const FString& Parameters)
 	CheckCueCount(BossVoiceCues::SoulBolt, 3);
 	CheckCueCount(BossVoiceCues::GrandCataclysm, 2);
 	CheckCueCount(BossVoiceCues::ShacklesOfNight, 2);
+	CheckCueCount(BossVoiceCues::ShacklesBroken, 3);
 	CheckCueCount(BossVoiceCues::ShadowLaser, 3);
 	CheckCueCount(BossVoiceCues::Interrupted, 3);
 	CheckCueCount(BossVoiceCues::Death, 1);
+	TestNotNull(TEXT("ShacklesChargeSound loaded"), LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Boss_ShacklesCharge.SFX_Boss_ShacklesCharge")));
+	TestNotNull(TEXT("BP_SevarogBoss ShacklesChargeSound wired"), BossCDO->ShacklesChargeSound.Get());
 
 	// 3. Verify runtime voice triggers, non-repeat selection, mid-sentence Soul Bolt interrupt cutoff, and death line
 	EncounterTests::FFixture F;
@@ -2096,6 +2102,23 @@ bool FEncounterSevarogVoiceSystemTest::RunTest(const FString& Parameters)
 
 	F.Boss->TriggerShacklesOfNight();
 	TestEqual(TEXT("Shackles of Night triggers ShacklesOfNight voice cue"), Voice->GetActiveVoiceCue(), BossVoiceCues::ShacklesOfNight);
+
+	// Breaking both runestones ends Shackles and triggers ShacklesBroken voice cue
+	TArray<AShacklesRunestoneActor*> SpawnedStones;
+	for (TActorIterator<AShacklesRunestoneActor> It(F.World); It; ++It)
+	{
+		if (IsValid(*It)) SpawnedStones.Add(*It);
+	}
+	TestEqual(TEXT("Shackles spawned two runestones"), SpawnedStones.Num(), 2);
+	for (AShacklesRunestoneActor* Stone : SpawnedStones)
+	{
+		if (Stone->Health) Stone->Health->ApplyDamage(Stone->Health->MaxHealth + 10.0f);
+	}
+	F.Advance(0.05f);
+	TestFalse(TEXT("Destroying both runestones ends Shackles suspension"), F.Boss->IsSuspendedInAir());
+	TestEqual(TEXT("Ending Shackles triggers ShacklesBroken voice cue"), Voice->GetActiveVoiceCue(), BossVoiceCues::ShacklesBroken);
+	const FVoiceCueSet* ShacklesBrokenCue = Voice->VoiceCues.Find(BossVoiceCues::ShacklesBroken);
+	TestTrue(TEXT("Played sound belongs to ShacklesBroken pool"), ShacklesBrokenCue && ShacklesBrokenCue->Lines.Contains(Voice->GetLastPlayedSound()));
 
 	// Verify Death line cuts off active voice, plays once, and is NOT silenced by SetEncounterActive(false)
 	const int32 CutoffsBeforeDeath = Voice->GetInterruptCutoffCount();

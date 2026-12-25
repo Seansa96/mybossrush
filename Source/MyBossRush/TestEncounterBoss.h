@@ -374,6 +374,12 @@ public:
 	TObjectPtr<USoundBase> CataclysmBlastSound = nullptr;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio")
 	TObjectPtr<USoundBase> ShacklesPulseSound = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio")
+	TObjectPtr<USoundBase> ShacklesChargeSound = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio", meta=(ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5"))
+	float ShacklesChargeSoundVolume = 0.85f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Audio")
+	bool bScaleShacklesChargeSoundToInterval = true;
 
 	void GetConeVertices(TArray<FVector>& Vertices) const;
 
@@ -414,6 +420,7 @@ private:
 	void ApplyDefaultVoiceAssets();
 	void StopAllBossAnimations();
 	void StopWindupSound();
+	void StartShacklesChargeSound();
 	void StopConeImpactPresentation();
 	void PlayConeAttackAnimation();
 	void PlayLoopingSequenceOrAnimBP(UAnimSequence* Seq);

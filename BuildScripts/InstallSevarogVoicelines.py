@@ -21,6 +21,7 @@ CUE_SPECS = [
     ("SoulBolt", ["VO_Sevarog_SoulBolt_01", "VO_Sevarog_SoulBolt_02", "VO_Sevarog_SoulBolt_03"], 1.00, 20, 0.04),
     ("GrandCataclysm", ["VO_Sevarog_Cataclysm_01", "VO_Sevarog_Cataclysm_02"], 1.08, 25, 0.05),
     ("ShacklesOfNight", ["VO_Sevarog_Shackles_01", "VO_Sevarog_Shackles_02"], 1.05, 25, 0.05),
+    ("ShacklesBroken", ["VO_Sevarog_ShacklesBroken_01", "VO_Sevarog_ShacklesBroken_02", "VO_Sevarog_ShacklesBroken_03"], 1.05, 25, 0.04),
     ("ShadowLaser", ["VO_Sevarog_ShadowLaser_01", "VO_Sevarog_ShadowLaser_02", "VO_Sevarog_ShadowLaser_03"], 1.00, 20, 0.04),
     ("Interrupted", ["VO_Sevarog_Interrupt_01", "VO_Sevarog_Interrupt_02", "VO_Sevarog_Interrupt_03"], 1.08, 20, 0.00),
     ("Death", ["VO_Sevarog_Death_01"], 1.10, 100, 0.04),
@@ -110,6 +111,30 @@ def main() -> None:
 
     if modified:
         voice_comp.set_editor_property("voice_cues", existing_cues)
+
+    # Also import and wire the growing Shackles pulse charge hum SFX if present and unassigned
+    charge_wav = Path(unreal.Paths.project_intermediate_dir()) / "GeneratedAudio" / "SFX_Boss_ShacklesCharge.wav"
+    charge_asset_path = "/Game/Audio/Combat/SFX_Boss_ShacklesCharge"
+    if charge_wav.is_file():
+        verify_wav(charge_wav)
+        if reimport or not assets.does_asset_exist(charge_asset_path):
+            task = unreal.AssetImportTask()
+            task.filename = str(charge_wav)
+            task.destination_path = "/Game/Audio/Combat"
+            task.destination_name = "SFX_Boss_ShacklesCharge"
+            task.automated = True
+            task.replace_existing = True
+            task.save = True
+            asset_tools.import_asset_tasks([task])
+            task.get_objects()
+        charge_sound = assets.load_asset(charge_asset_path)
+        if not isinstance(charge_sound, unreal.SoundBase):
+            raise RuntimeError(f"Failed to import SoundBase: {charge_asset_path}")
+        if not boss_cdo.get_editor_property("shackles_charge_sound"):
+            boss_cdo.set_editor_property("shackles_charge_sound", charge_sound)
+            modified = True
+
+    if modified:
         assets.save_asset(BOSS_BP_PATH)
 
     unreal.log(f"SEVAROG_VOICELINES_INSTALLED count={len(imported_sounds)} bp_modified={modified}")

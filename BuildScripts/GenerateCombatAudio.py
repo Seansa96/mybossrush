@@ -592,6 +592,60 @@ def synth_boss_shackles_pulse(path: str):
     _normalize_and_write(path, left, right, peak_db=-1.0)
 
 
+def synth_boss_shackles_charge(path: str):
+    """10.0s growing dark spectral void hum building tension into each Shackles pulse."""
+    dur = 10.0
+    n = int(dur * SAMPLE_RATE)
+    noise_l = _make_noise(n, 1601)
+    noise_r = _make_noise(n, 1602)
+    haze_l = _svf_bandpass(noise_l, lambda t: 180.0 + 1350.0 * ((t / dur) ** 1.6), q=4.2)
+    haze_r = _svf_bandpass(noise_r, lambda t: 195.0 + 1380.0 * ((t / dur) ** 1.6), q=4.2)
+    left = [0.0] * n
+    right = [0.0] * n
+    p_sub = p_fifth = p_tritone = p_shimmer = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        u = t / dur
+        # Smooth attack, slow eerie crescendo over 10s, brief intake dip in final 0.14s so the pulse detonation hits harder
+        attack = 1.0 - math.exp(-t / 0.35)
+        swell = 0.10 + 0.90 * (u ** 1.55)
+        if t > 9.86:
+            swell *= max(0.12, 1.0 - ((t - 9.86) / 0.14) * 0.88)
+
+        # Accelerating ominous heartbeat throb that deepens in the final 4 seconds
+        throb_rate = 1.1 + 5.4 * (u ** 2.2)
+        throb_depth = 0.06 + 0.22 * (u ** 1.8)
+        throb = (1.0 - throb_depth) + throb_depth * (0.5 + 0.5 * math.sin(2.0 * math.pi * throb_rate * t))
+
+        # Rising dark spectral hum (55 Hz A1 -> ~102 Hz) with eerie minor-second / tritone shadow harmonics
+        base_f = 55.0 * (1.85 ** (u ** 1.45))
+        p_sub += 2.0 * math.pi * base_f / SAMPLE_RATE
+        p_fifth += 2.0 * math.pi * (base_f * 1.498) / SAMPLE_RATE
+        p_tritone += 2.0 * math.pi * (base_f * 1.414) / SAMPLE_RATE
+        p_shimmer += 2.0 * math.pi * (base_f * 4.0 * (1.0 + 0.008 * math.sin(2.0 * math.pi * 1.3 * t))) / SAMPLE_RATE
+
+        hum_l = (
+            0.52 * math.sin(p_sub)
+            + 0.22 * math.sin(p_sub * 2.0 + 0.2)
+            + 0.24 * math.sin(p_fifth) * (0.35 + 0.65 * u)
+            + 0.18 * math.sin(p_tritone) * (u ** 1.2)
+            + 0.14 * math.sin(p_shimmer) * (u ** 1.6)
+        )
+        hum_r = (
+            0.52 * math.sin(p_sub + 0.18)
+            + 0.22 * math.sin(p_sub * 2.0 - 0.15)
+            + 0.24 * math.sin(p_fifth - 0.22) * (0.35 + 0.65 * u)
+            + 0.18 * math.sin(p_tritone + 0.28) * (u ** 1.2)
+            + 0.14 * math.sin(p_shimmer - 0.35) * (u ** 1.6)
+        )
+
+        env = attack * swell * throb
+        left[i] = _soft_clip((hum_l * 0.78 + haze_l[i] * 1.15 * (0.25 + 0.75 * u)) * env, 1.55)
+        right[i] = _soft_clip((hum_r * 0.78 + haze_r[i] * 1.15 * (0.25 + 0.75 * u)) * env, 1.55)
+
+    _normalize_and_write(path, left, right, peak_db=-1.8)
+
+
 def synth_boss_laser_lock(path: str):
     """Crisp Fyrakk-style lock-in ping (~0.24s) signaling 1s before laser discharge."""
     dur = 0.24
@@ -650,6 +704,7 @@ def generate_all(output_dir: str):
         ("SFX_Boss_CataclysmChannel.wav", synth_boss_cataclysm_channel),
         ("SFX_Boss_CataclysmBlast.wav", synth_boss_cataclysm_blast),
         ("SFX_Boss_ShacklesPulse.wav", synth_boss_shackles_pulse),
+        ("SFX_Boss_ShacklesCharge.wav", synth_boss_shackles_charge),
         ("SFX_Boss_LaserLock.wav", synth_boss_laser_lock),
         ("SFX_Boss_LaserFire.wav", synth_boss_laser_fire),
     ]

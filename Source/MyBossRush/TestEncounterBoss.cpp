@@ -348,6 +348,10 @@ void ATestEncounterBoss::ApplyPresentationAssets()
 	{
 		ShacklesPulseSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Boss_ShacklesPulse.SFX_Boss_ShacklesPulse"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
+	if (!ShacklesChargeSound)
+	{
+		ShacklesChargeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Boss_ShacklesCharge.SFX_Boss_ShacklesCharge"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
 
 	if (CataclysmHazeMesh)
 	{
@@ -423,6 +427,12 @@ void ATestEncounterBoss::ApplyDefaultVoiceAssets()
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_02.VO_Sevarog_Shackles_02")
 	}, 1.05f, 25, 0.05f);
 
+	PopulateCue(BossVoiceCues::ShacklesBroken, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_01.VO_Sevarog_ShacklesBroken_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_02.VO_Sevarog_ShacklesBroken_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShacklesBroken_03.VO_Sevarog_ShacklesBroken_03")
+	}, 1.05f, 25, 0.04f);
+
 	PopulateCue(BossVoiceCues::ShadowLaser, {
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_01.VO_Sevarog_ShadowLaser_01"),
 		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_02.VO_Sevarog_ShadowLaser_02"),
@@ -463,6 +473,21 @@ void ATestEncounterBoss::StopWindupSound()
 	{
 		ActiveWindupAudio->Stop();
 		ActiveWindupAudio = nullptr;
+	}
+}
+
+void ATestEncounterBoss::StartShacklesChargeSound()
+{
+	StopWindupSound();
+	if (ShacklesChargeSound && GetWorld() && ShacklesChargeSoundVolume > 0.0f)
+	{
+		const float RawDuration = ShacklesChargeSound->GetDuration();
+		const float Pitch = (bScaleShacklesChargeSoundToInterval && RawDuration > 0.1f && RawDuration < INDEFINITELY_LOOPING_DURATION)
+			? FMath::Clamp(RawDuration / FMath::Max(0.5f, ShacklesPulseInterval), 0.25f, 3.0f)
+			: 1.0f;
+		ActiveWindupAudio = UGameplayStatics::SpawnSoundAttached(
+			ShacklesChargeSound, RootComponent, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, FMath::Clamp(ShacklesChargeSoundVolume, 0.0f, 2.0f), Pitch);
 	}
 }
 
@@ -926,6 +951,7 @@ void ATestEncounterBoss::BeginShacklesOfNight()
 	const FVector HoverLoc = ClampToArena(HoverBase, GroundZ + ShacklesHoverHeight);
 	SetActorLocation(HoverLoc, false, nullptr, ETeleportType::TeleportPhysics);
 	if (HoverAnimation) PlayLoopingSequenceOrAnimBP(HoverAnimation);
+	StartShacklesChargeSound();
 	if (TeleportSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), TeleportSound, HoverLoc, 0.95f, 0.80f);
@@ -1000,6 +1026,10 @@ void ATestEncounterBoss::FireShacklesPulse()
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), ShacklesPulseSound, GetActorLocation(), 1.0f, 1.0f);
 	}
+	if (bSuspendedForShackles && !Health->IsDead())
+	{
+		StartShacklesChargeSound();
+	}
 
 	if (!IsValid(TargetPlayer)) return;
 	if (UHealthComponent* PlayerHealth = TargetPlayer->FindComponentByClass<UHealthComponent>())
@@ -1066,6 +1096,10 @@ void ATestEncounterBoss::EndShacklesOfNight()
 	if (TeleportSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), TeleportSound, LandPos, 0.90f, 0.90f);
+	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::ShacklesBroken, true, 0.04f);
 	}
 
 	if (IsValid(TargetPlayer))

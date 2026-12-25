@@ -17,6 +17,7 @@ namespace BossVoiceCues
 	inline const FName SoulBolt(TEXT("SoulBolt"));
 	inline const FName GrandCataclysm(TEXT("GrandCataclysm"));
 	inline const FName ShacklesOfNight(TEXT("ShacklesOfNight"));
+	inline const FName ShacklesBroken(TEXT("ShacklesBroken"));
 	inline const FName ShadowLaser(TEXT("ShadowLaser"));
 	inline const FName Interrupted(TEXT("Interrupted"));
 	inline const FName Death(TEXT("Death"));
