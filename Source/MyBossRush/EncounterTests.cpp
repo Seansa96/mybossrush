@@ -4,6 +4,7 @@
 #include "AbilityComponent.h"
 #include "AbilityDefinition.h"
 #include "AbilityTreeWidget.h"
+#include "ActorVoiceComponent.h"
 #include "AdventurerAnimInstance.h"
 #include "AdventurerCharacter.h"
 #include "AutoAttackComponent.h"
@@ -1970,6 +1971,145 @@ bool FEncounterGearVisualsAndTransmogTest::RunTest(const FString& Parameters)
 
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterSevarogVoiceSystemTest, "MyBossRush.Encounter.Audio.SevarogVoicelinesAndInterruptCutoff", EncounterTests::Flags)
+bool FEncounterSevarogVoiceSystemTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify all 20 processed spectral Sevarog voiceline SoundWaves exist and load
+	const TCHAR* ExpectedVoiceAssets[] = {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_01.VO_Sevarog_Pull_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_02.VO_Sevarog_Pull_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_03.VO_Sevarog_Pull_03"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_01.VO_Sevarog_Grunt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_02.VO_Sevarog_Grunt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_03.VO_Sevarog_Grunt_03"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_01.VO_Sevarog_SoulBolt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_02.VO_Sevarog_SoulBolt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_03.VO_Sevarog_SoulBolt_03"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Cataclysm_01.VO_Sevarog_Cataclysm_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Cataclysm_02.VO_Sevarog_Cataclysm_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_01.VO_Sevarog_Shackles_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_02.VO_Sevarog_Shackles_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_01.VO_Sevarog_ShadowLaser_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_02.VO_Sevarog_ShadowLaser_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_03.VO_Sevarog_ShadowLaser_03"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_01.VO_Sevarog_Interrupt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_02.VO_Sevarog_Interrupt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_03.VO_Sevarog_Interrupt_03"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Death_01.VO_Sevarog_Death_01")
+	};
+	for (const TCHAR* AssetPath : ExpectedVoiceAssets)
+	{
+		USoundBase* Sound = LoadObject<USoundBase>(nullptr, AssetPath);
+		TestNotNull(FString::Printf(TEXT("Sevarog voiceline loaded: %s"), AssetPath), Sound);
+	}
+
+	// 2. Verify BP_SevarogBoss CDO has VoiceComponent wired with all 8 cue categories
+	UClass* BossBPClass = LoadClass<ATestEncounterBoss>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_SevarogBoss.BP_SevarogBoss_C"));
+	if (!TestNotNull(TEXT("BP_SevarogBoss loaded"), BossBPClass)) return false;
+	const ATestEncounterBoss* BossCDO = Cast<ATestEncounterBoss>(BossBPClass->GetDefaultObject());
+	const UActorVoiceComponent* VoiceCDO = BossCDO ? BossCDO->VoiceComponent.Get() : nullptr;
+	if (!TestNotNull(TEXT("BP_SevarogBoss VoiceComponent exists"), VoiceCDO)) return false;
+
+	auto CheckCueCount = [&](FName CueName, int32 ExpectedCount)
+	{
+		const FVoiceCueSet* Set = VoiceCDO->VoiceCues.Find(CueName);
+		TestNotNull(FString::Printf(TEXT("BP_SevarogBoss VoiceCues contains %s"), *CueName.ToString()), Set);
+		if (Set)
+		{
+			TestEqual(FString::Printf(TEXT("BP_SevarogBoss %s line count"), *CueName.ToString()), Set->Lines.Num(), ExpectedCount);
+		}
+	};
+	CheckCueCount(BossVoiceCues::Pull, 3);
+	CheckCueCount(BossVoiceCues::ConeCleave, 3);
+	CheckCueCount(BossVoiceCues::SoulBolt, 3);
+	CheckCueCount(BossVoiceCues::GrandCataclysm, 2);
+	CheckCueCount(BossVoiceCues::ShacklesOfNight, 2);
+	CheckCueCount(BossVoiceCues::ShadowLaser, 3);
+	CheckCueCount(BossVoiceCues::Interrupted, 3);
+	CheckCueCount(BossVoiceCues::Death, 1);
+
+	// 3. Verify runtime voice triggers, non-repeat selection, mid-sentence Soul Bolt interrupt cutoff, and death line
+	EncounterTests::FFixture F;
+	if (!F.Initialize(*this)) return false;
+	UActorVoiceComponent* Voice = F.Boss->VoiceComponent.Get();
+	if (!TestNotNull(TEXT("Spawned boss has VoiceComponent"), Voice)) return false;
+
+	F.Boss->bEnableTeleportForCone = false;
+	F.Boss->bEnableGrandCataclysm = false;
+	F.Boss->bEnableShacklesOfNight = false;
+	F.Boss->bEnableShadowLaser = false;
+	F.Boss->bEnableSoulBoltCast = true;
+	F.Boss->ConeAttacksBeforeSoulBolt = 1;
+	F.Boss->SoulBoltCastDuration = 2.0f;
+	F.Boss->SoulBoltCooldown = 1.0f;
+	F.Boss->WindupDuration = 0.4f;
+	F.Boss->RecoveryDuration = 0.2f;
+
+	// Pull line plays on engagement and is NOT cut off by frame-0 ConeCleave grunt (priority 20 > 10)
+	F.Boss->ResetEncounter(F.Player);
+	F.Boss->SetEncounterActive(true);
+	TestTrue(TEXT("Boss is speaking after pull"), Voice->IsSpeaking());
+	TestEqual(TEXT("Pull voice cue plays on pull without frame-0 grunt cutoff"), Voice->GetActiveVoiceCue(), BossVoiceCues::Pull);
+
+	// Clear pull line and verify ConeCleave grunt plays and does not repeat back-to-back
+	Voice->StopVoice(0.0f);
+	TestTrue(TEXT("ConeCleave cue plays"), Voice->PlayVoiceCue(BossVoiceCues::ConeCleave));
+	USoundBase* FirstGrunt = Voice->GetLastPlayedSound();
+	TestNotNull(TEXT("First grunt selected"), FirstGrunt);
+	TestTrue(TEXT("Second ConeCleave cue plays"), Voice->PlayVoiceCue(BossVoiceCues::ConeCleave, true, 0.0f));
+	USoundBase* SecondGrunt = Voice->GetLastPlayedSound();
+	TestTrue(TEXT("Consecutive ConeCleave grunts avoid immediate repeat"), FirstGrunt != SecondGrunt);
+
+	// Advance past first Cone Cleave + recovery so Soul Bolt starts casting
+	Voice->StopVoice(0.0f);
+	F.Advance(0.75f);
+	TestTrue(TEXT("Boss entered Soul Bolt cast"), F.Boss->IsCurrentCastInterruptible());
+	TestTrue(TEXT("Soul Bolt voiceline is actively speaking"), Voice->IsSpeaking());
+	TestEqual(TEXT("Active voice cue is SoulBolt"), Voice->GetActiveVoiceCue(), BossVoiceCues::SoulBolt);
+	const FVoiceCueSet* SoulBoltCue = Voice->VoiceCues.Find(BossVoiceCues::SoulBolt);
+	TestTrue(TEXT("Played sound belongs to SoulBolt pool"), SoulBoltCue && SoulBoltCue->Lines.Contains(Voice->GetLastPlayedSound()));
+
+	// Interrupt mid-cast while Soul Bolt line is still playing -> comedic hard cutoff into Interrupted line
+	const int32 CutoffsBeforeInterrupt = Voice->GetInterruptCutoffCount();
+	F.Advance(0.45f);
+	TestTrue(TEXT("Soul Bolt line is still speaking at 0.45s into cast"), Voice->IsSpeaking() && Voice->GetActiveVoiceCue() == BossVoiceCues::SoulBolt);
+	TestTrue(TEXT("TryInterruptCast succeeds on Soul Bolt"), F.Boss->TryInterruptCast());
+	TestEqual(TEXT("Interrupt cut off the active Soul Bolt voiceline"), Voice->GetInterruptCutoffCount(), CutoffsBeforeInterrupt + 1);
+	TestTrue(TEXT("Interrupted voiceline is now speaking"), Voice->IsSpeaking());
+	TestEqual(TEXT("Active voice cue switched immediately to Interrupted"), Voice->GetActiveVoiceCue(), BossVoiceCues::Interrupted);
+	const FVoiceCueSet* InterruptCue = Voice->VoiceCues.Find(BossVoiceCues::Interrupted);
+	TestTrue(TEXT("Played sound belongs to Interrupted pool"), InterruptCue && InterruptCue->Lines.Contains(Voice->GetLastPlayedSound()));
+
+	// Lower-priority ConeCleave grunt should not step on an active Interrupted reaction
+	TestFalse(TEXT("Lower-priority ConeCleave grunt does not interrupt active Interrupted reaction"), Voice->PlayVoiceCue(BossVoiceCues::ConeCleave));
+	TestEqual(TEXT("Interrupted cue remains active"), Voice->GetActiveVoiceCue(), BossVoiceCues::Interrupted);
+
+	// Verify Shadow Laser, Grand Cataclysm, and Shackles of Night voice cues
+	F.Boss->TriggerShadowLaser();
+	TestEqual(TEXT("Shadow Laser triggers ShadowLaser voice cue"), Voice->GetActiveVoiceCue(), BossVoiceCues::ShadowLaser);
+
+	F.Boss->TriggerGrandCataclysm();
+	TestEqual(TEXT("Grand Cataclysm triggers GrandCataclysm voice cue"), Voice->GetActiveVoiceCue(), BossVoiceCues::GrandCataclysm);
+
+	F.Boss->TriggerShacklesOfNight();
+	TestEqual(TEXT("Shackles of Night triggers ShacklesOfNight voice cue"), Voice->GetActiveVoiceCue(), BossVoiceCues::ShacklesOfNight);
+
+	// Verify Death line cuts off active voice, plays once, and is NOT silenced by SetEncounterActive(false)
+	const int32 CutoffsBeforeDeath = Voice->GetInterruptCutoffCount();
+	F.Boss->Health->ApplyDamage(F.Boss->Health->MaxHealth + 100.0f);
+	F.Boss->SetEncounterActive(false);
+	F.Advance(0.10f);
+	TestEqual(TEXT("Death cut off active Shackles line"), Voice->GetInterruptCutoffCount(), CutoffsBeforeDeath + 1);
+	TestTrue(TEXT("Death voiceline is speaking after SetEncounterActive(false)"), Voice->IsSpeaking());
+	TestEqual(TEXT("Active voice cue is Death"), Voice->GetActiveVoiceCue(), BossVoiceCues::Death);
+	const int32 TotalAfterDeath = Voice->GetTotalLinesPlayed();
+	F.Advance(0.25f);
+	TestEqual(TEXT("Death voiceline does not retrigger on subsequent ticks"), Voice->GetTotalLinesPlayed(), TotalAfterDeath);
+	TestTrue(TEXT("Death voiceline continues playing cleanly"), Voice->IsSpeaking());
+
 	return true;
 }
 

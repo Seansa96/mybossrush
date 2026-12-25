@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestEncounterBoss.h"
+#include "ActorVoiceComponent.h"
 #include "CombatStatsComponent.h"
 #include "CombatStatusComponent.h"
 #include "CombatTargetingComponent.h"
@@ -66,6 +67,7 @@ ATestEncounterBoss::ATestEncounterBoss()
 	Health->CurrentHealth = 1000.0f;
 
 	StatusComponent = CreateDefaultSubobject<UCombatStatusComponent>(TEXT("StatusComponent"));
+	VoiceComponent = CreateDefaultSubobject<UActorVoiceComponent>(TEXT("VoiceComponent"));
 
 	RunestoneClass = AShacklesRunestoneActor::StaticClass();
 	ShadowLaserEyeClass = AShadowLaserEyeActor::StaticClass();
@@ -108,6 +110,10 @@ void ATestEncounterBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CleanupSpawnedEncounterActors();
 	StopWindupSound();
+	if (VoiceComponent)
+	{
+		VoiceComponent->StopVoice(0.0f);
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -243,6 +249,10 @@ bool ATestEncounterBoss::TryInterruptCast()
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), CastInterruptedSound, GetActorLocation(), 1.0f, 1.0f);
 	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::Interrupted, true, 0.0f);
+	}
 	return true;
 }
 
@@ -357,6 +367,77 @@ void ATestEncounterBoss::ApplyPresentationAssets()
 		BossMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 		BossMesh->PlayAnimation(IdleAnimation, true);
 	}
+
+	ApplyDefaultVoiceAssets();
+}
+
+void ATestEncounterBoss::ApplyDefaultVoiceAssets()
+{
+	if (!VoiceComponent) return;
+
+	auto PopulateCue = [this](FName CueName, std::initializer_list<const TCHAR*> AssetPaths, float Volume, int32 Priority, float FadeOutSeconds)
+	{
+		if (VoiceComponent->HasCueLines(CueName)) return;
+		FVoiceCueSet CueSet;
+		CueSet.VolumeMultiplier = Volume;
+		CueSet.Priority = Priority;
+		CueSet.FadeOutPreviousDuration = FadeOutSeconds;
+		for (const TCHAR* AssetPath : AssetPaths)
+		{
+			if (USoundBase* Loaded = LoadObject<USoundBase>(nullptr, AssetPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				CueSet.Lines.Add(Loaded);
+			}
+		}
+		if (!CueSet.Lines.IsEmpty())
+		{
+			VoiceComponent->EnsureCuePopulated(CueName, CueSet);
+		}
+	};
+
+	PopulateCue(BossVoiceCues::Pull, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_01.VO_Sevarog_Pull_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_02.VO_Sevarog_Pull_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Pull_03.VO_Sevarog_Pull_03")
+	}, 1.0f, 20, 0.05f);
+
+	PopulateCue(BossVoiceCues::ConeCleave, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_01.VO_Sevarog_Grunt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_02.VO_Sevarog_Grunt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_03.VO_Sevarog_Grunt_03")
+	}, 0.92f, 10, 0.03f);
+
+	PopulateCue(BossVoiceCues::SoulBolt, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_01.VO_Sevarog_SoulBolt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_02.VO_Sevarog_SoulBolt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_SoulBolt_03.VO_Sevarog_SoulBolt_03")
+	}, 1.0f, 20, 0.04f);
+
+	PopulateCue(BossVoiceCues::GrandCataclysm, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Cataclysm_01.VO_Sevarog_Cataclysm_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Cataclysm_02.VO_Sevarog_Cataclysm_02")
+	}, 1.08f, 25, 0.05f);
+
+	PopulateCue(BossVoiceCues::ShacklesOfNight, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_01.VO_Sevarog_Shackles_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Shackles_02.VO_Sevarog_Shackles_02")
+	}, 1.05f, 25, 0.05f);
+
+	PopulateCue(BossVoiceCues::ShadowLaser, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_01.VO_Sevarog_ShadowLaser_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_02.VO_Sevarog_ShadowLaser_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_ShadowLaser_03.VO_Sevarog_ShadowLaser_03")
+	}, 1.0f, 20, 0.04f);
+
+	PopulateCue(BossVoiceCues::Interrupted, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_01.VO_Sevarog_Interrupt_01"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_02.VO_Sevarog_Interrupt_02"),
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Interrupt_03.VO_Sevarog_Interrupt_03")
+	}, 1.08f, 20, 0.0f);
+
+	PopulateCue(BossVoiceCues::Death, {
+		TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Death_01.VO_Sevarog_Death_01")
+	}, 1.10f, 100, 0.04f);
 }
 
 void ATestEncounterBoss::SpawnSpellEffect(const FSevarogEffectStyle& Style, AActor* At, bool bChannel)
@@ -459,11 +540,16 @@ void ATestEncounterBoss::TransitionToRecoveryPlayRate()
 
 void ATestEncounterBoss::PlayDeathAnimation()
 {
-	if (bPlayedDeathAnim || !BossMesh) return;
+	if (bPlayedDeathAnim) return;
 	bPlayedDeathAnim = true;
 	StopWindupSound();
 	UpdateCataclysmHazeVisuals(false, 0.0f);
 	CleanupSpawnedEncounterActors();
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::Death, true, 0.04f);
+	}
+	if (!BossMesh) return;
 	if (UAnimInstance* AnimInstance = BossMesh->GetAnimInstance())
 	{
 		AnimInstance->StopAllMontages(0.0f);
@@ -531,6 +617,11 @@ void ATestEncounterBoss::ResetEncounter(APawn* Player)
 	ShacklesPulseElapsed = 0.0f;
 	ActiveAttackType = EBossAttackType::None;
 	bPlayedDeathAnim = false;
+	bHasPlayedPullVoice = false;
+	if (VoiceComponent)
+	{
+		VoiceComponent->ResetVoiceState(true, false);
+	}
 
 	SetEncounterActive(false);
 	ApplyPresentationAssets();
@@ -551,6 +642,7 @@ void ATestEncounterBoss::ResetEncounter(APawn* Player)
 
 void ATestEncounterBoss::SetEncounterActive(bool bActive)
 {
+	const bool bWasAttacking = bAttacking;
 	bAttacking = bActive && !Health->IsDead();
 	bWindup = false;
 	bPendingConeAfterTeleport = false;
@@ -562,6 +654,14 @@ void ATestEncounterBoss::SetEncounterActive(bool bActive)
 	PhaseElapsed = 0.0f;
 	if (bAttacking)
 	{
+		if (!bWasAttacking && !bHasPlayedPullVoice)
+		{
+			bHasPlayedPullVoice = true;
+			if (VoiceComponent)
+			{
+				VoiceComponent->PlayVoiceCue(BossVoiceCues::Pull);
+			}
+		}
 		BeginNextAttack();
 	}
 	else
@@ -751,6 +851,10 @@ void ATestEncounterBoss::BeginWindup()
 			ConeWindupSound, RootComponent, NAME_None, FVector::ZeroVector,
 			EAttachLocation::KeepRelativeOffset, true, ConeWindupSoundVolume, FinalPitch);
 	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::ConeCleave);
+	}
 }
 
 void ATestEncounterBoss::BeginSoulBoltCast()
@@ -776,6 +880,10 @@ void ATestEncounterBoss::BeginSoulBoltCast()
 			SoulBoltCastSound, RootComponent, NAME_None, FVector::ZeroVector,
 			EAttachLocation::KeepRelativeOffset, true, ConeWindupSoundVolume, DurationScale);
 	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::SoulBolt);
+	}
 }
 
 void ATestEncounterBoss::BeginGrandCataclysm()
@@ -795,6 +903,10 @@ void ATestEncounterBoss::BeginGrandCataclysm()
 		ActiveWindupAudio = UGameplayStatics::SpawnSoundAttached(
 			CataclysmChannelSound, RootComponent, NAME_None, FVector::ZeroVector,
 			EAttachLocation::KeepRelativeOffset, true, 0.95f, Pitch);
+	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::GrandCataclysm);
 	}
 }
 
@@ -817,6 +929,10 @@ void ATestEncounterBoss::BeginShacklesOfNight()
 	if (TeleportSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), TeleportSound, HoverLoc, 0.95f, 0.80f);
+	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::ShacklesOfNight);
 	}
 
 	// Spawn 2 corner Runestones
@@ -973,6 +1089,10 @@ void ATestEncounterBoss::BeginShadowLaserCast()
 	if (TeleportSound && GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), TeleportSound, GetActorLocation(), 0.85f, 1.35f);
+	}
+	if (VoiceComponent)
+	{
+		VoiceComponent->PlayVoiceCue(BossVoiceCues::ShadowLaser);
 	}
 }
 

@@ -9,6 +9,7 @@
 
 class AShacklesRunestoneActor;
 class AShadowLaserEyeActor;
+class UActorVoiceComponent;
 class UAnimInstance;
 class UAnimMontage;
 class UAnimSequence;
@@ -388,6 +389,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|GrandCataclysm")
 	TObjectPtr<UStaticMeshComponent> CataclysmHazeMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Voice")
+	TObjectPtr<UActorVoiceComponent> VoiceComponent;
+
 private:
 	void BeginNextAttack();
 	void BeginWindup();
@@ -407,6 +411,7 @@ private:
 	void UpdateMovementTowardPlayer(float DeltaSeconds);
 	void UpdateCataclysmHazeVisuals(bool bVisible, float Progress);
 	void ApplyPresentationAssets();
+	void ApplyDefaultVoiceAssets();
 	void StopAllBossAnimations();
 	void StopWindupSound();
 	void StopConeImpactPresentation();
@@ -446,6 +451,7 @@ private:
 	bool bPlayingMoveAnim = false;
 	bool bPendingConeAfterTeleport = false;
 	bool bChasingForCone = false;
+	bool bHasPlayedPullVoice = false;
 
 	float PhaseElapsed = 0.0f;
 	float CurrentRecoveryDuration = 2.0f;
