@@ -11,6 +11,7 @@
 #include "EncounterHUD.h"
 #include "EncounterVendorActor.h"
 #include "EquipmentComponent.h"
+#include "EquipmentVisualComponent.h"
 #include "GearItemDefinition.h"
 #include "GoldComponent.h"
 #include "HealthComponent.h"
@@ -43,6 +44,7 @@ AAdventurerCharacter::AAdventurerCharacter()
 	TargetingComponent = CreateDefaultSubobject<UCombatTargetingComponent>(TEXT("TargetingComponent"));
 	AbilityComponent = CreateDefaultSubobject<UAbilityComponent>(TEXT("AbilityComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UEquipmentComponent>(TEXT("EquipmentComponent"));
+	EquipmentVisualComponent = CreateDefaultSubobject<UEquipmentVisualComponent>(TEXT("EquipmentVisualComponent"));
 	WeaponDamageComponent = CreateDefaultSubobject<UWeaponDamageComponent>(TEXT("WeaponDamageComponent"));
 	DodgeComponent = CreateDefaultSubobject<UDodgeComponent>(TEXT("DodgeComponent"));
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
@@ -75,6 +77,10 @@ void AAdventurerCharacter::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	ApplySwordAttachment();
+	if (EquipmentVisualComponent)
+	{
+		EquipmentVisualComponent->RefreshAllSlotVisuals();
+	}
 }
 
 void AAdventurerCharacter::Tick(float DeltaSeconds)
@@ -253,6 +259,10 @@ void AAdventurerCharacter::BeginPlay()
 	if (EquipmentComponent && !EquipmentComponent->IsSlotOccupied(EGearSlot::Weapon))
 	{
 		EquipmentComponent->EquipItem(Weapon);
+	}
+	if (EquipmentVisualComponent)
+	{
+		EquipmentVisualComponent->RefreshAllSlotVisuals();
 	}
 
 	if (AbilityComponent)

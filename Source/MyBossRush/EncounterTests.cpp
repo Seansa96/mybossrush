@@ -16,6 +16,8 @@
 #include "EncounterHUDWidget.h"
 #include "EncounterVendorActor.h"
 #include "EquipmentComponent.h"
+#include "EquipmentVisualComponent.h"
+#include "GearAppearanceDefinition.h"
 #include "GearItemDefinition.h"
 #include "GoldComponent.h"
 #include "HealthComponent.h"
@@ -1827,6 +1829,144 @@ bool FEncounterDirectionalLocomotionTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("AM_OpenArc UpperBody swing sweeps hand_r cleanly while strafing"), PeakHandDelta > 20.0f);
 		TestTrue(TEXT("Lower body preserves OrientationWarping strafe yaw during AM_OpenArc swing"), SwingPelvisVsFwd > 25.0f);
 	}
+
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterGearVisualsAndTransmogTest, "MyBossRush.Encounter.Gear.VisualAttachmentsAndTransmogFoundation", EncounterTests::Flags)
+bool FEncounterGearVisualsAndTransmogTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify all 5 starter gear DataAssets have valid UGearAppearanceDefinition assets wired
+	UGearItemDefinition* TrainingSword = LoadObject<UGearItemDefinition>(nullptr, TEXT("/Game/Testing/DA_TrainingSword.DA_TrainingSword"));
+	UGearItemDefinition* IronSword = LoadObject<UGearItemDefinition>(nullptr, TEXT("/Game/Testing/DA_IronSword.DA_IronSword"));
+	UGearItemDefinition* ChampionBlade = LoadObject<UGearItemDefinition>(nullptr, TEXT("/Game/Testing/DA_ChampionBlade.DA_ChampionBlade"));
+	UGearItemDefinition* VanguardChest = LoadObject<UGearItemDefinition>(nullptr, TEXT("/Game/Testing/DA_VanguardChest.DA_VanguardChest"));
+	UGearItemDefinition* SwiftBoots = LoadObject<UGearItemDefinition>(nullptr, TEXT("/Game/Testing/DA_SwiftBoots.DA_SwiftBoots"));
+	UClass* AdvBPClass = LoadClass<AAdventurerCharacter>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_Adventurer.BP_Adventurer_C"));
+
+	if (!TestNotNull(TEXT("DA_TrainingSword loaded"), TrainingSword) ||
+		!TestNotNull(TEXT("DA_IronSword loaded"), IronSword) ||
+		!TestNotNull(TEXT("DA_ChampionBlade loaded"), ChampionBlade) ||
+		!TestNotNull(TEXT("DA_VanguardChest loaded"), VanguardChest) ||
+		!TestNotNull(TEXT("DA_SwiftBoots loaded"), SwiftBoots) ||
+		!TestNotNull(TEXT("BP_Adventurer loaded"), AdvBPClass))
+	{
+		return false;
+	}
+
+	TestNotNull(TEXT("TrainingSword has Appearance"), TrainingSword->Appearance.Get());
+	TestNotNull(TEXT("IronSword has Appearance"), IronSword->Appearance.Get());
+	TestNotNull(TEXT("ChampionBlade has Appearance"), ChampionBlade->Appearance.Get());
+	TestNotNull(TEXT("VanguardChest has Appearance"), VanguardChest->Appearance.Get());
+	TestNotNull(TEXT("SwiftBoots has Appearance"), SwiftBoots->Appearance.Get());
+	if (!TrainingSword->Appearance || !ChampionBlade->Appearance || !VanguardChest->Appearance || !SwiftBoots->Appearance)
+	{
+		return false;
+	}
+
+	// 2. Spawn BP_Adventurer and verify visual swapping, unequipping, transmog overrides, and hide-slot rules
+	UWorld::InitializationValues Values;
+	Values.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+	if (!TestNotNull(TEXT("Gear visuals test world created"), World)) return false;
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAdventurerCharacter* Adv = World->SpawnActor<AAdventurerCharacter>(AdvBPClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("BP_Adventurer spawned"), Adv))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+	World->GetWorldSettings()->NotifyMatchStarted();
+
+	UEquipmentComponent* Equip = Adv->FindComponentByClass<UEquipmentComponent>();
+	UEquipmentVisualComponent* Visuals = Adv->FindComponentByClass<UEquipmentVisualComponent>();
+	UCombatStatsComponent* Stats = Adv->FindComponentByClass<UCombatStatsComponent>();
+	if (!TestNotNull(TEXT("EquipmentComponent present"), Equip) ||
+		!TestNotNull(TEXT("EquipmentVisualComponent present"), Visuals) ||
+		!TestNotNull(TEXT("CombatStatsComponent present"), Stats))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	// Starting weapon (TrainingSword) attaches 1 mesh on hand_r and hides legacy WeaponMesh
+	TArray<UStaticMeshComponent*> WeaponComps = Visuals->GetSlotMeshComponents(EGearSlot::Weapon);
+	TestEqual(TEXT("TrainingSword spawns 1 weapon visual mesh"), WeaponComps.Num(), 1);
+	if (WeaponComps.Num() == 1)
+	{
+		TestEqual(TEXT("Weapon attaches to hand_r socket"), WeaponComps[0]->GetAttachSocketName(), FName(TEXT("hand_r")));
+		TestEqual(TEXT("TrainingSword scale is 0.80"), WeaponComps[0]->GetRelativeScale3D().X, 0.80, 0.01);
+	}
+	TestFalse(TEXT("Legacy WeaponMesh hidden while EquipmentVisualComponent drives Weapon"), Adv->WeaponMesh->IsVisible());
+
+	// Swap weapon to ChampionBlade -> larger scale (1.14) + gold material override
+	Equip->EquipItem(ChampionBlade);
+	WeaponComps = Visuals->GetSlotMeshComponents(EGearSlot::Weapon);
+	TestEqual(TEXT("ChampionBlade spawns 1 weapon visual mesh"), WeaponComps.Num(), 1);
+	if (WeaponComps.Num() == 1)
+	{
+		TestEqual(TEXT("ChampionBlade scale updated to 1.14"), WeaponComps[0]->GetRelativeScale3D().X, 1.14, 0.01);
+		TestNotNull(TEXT("ChampionBlade applies material override"), WeaponComps[0]->GetMaterial(0));
+	}
+
+	// Equip Chest & Boots -> Chest attaches on spine_03 (1 mesh), Boots attaches paired on foot_l & foot_r (2 meshes)
+	Equip->EquipItem(VanguardChest);
+	Equip->EquipItem(SwiftBoots);
+	const TArray<UStaticMeshComponent*> ChestComps = Visuals->GetSlotMeshComponents(EGearSlot::Chest);
+	const TArray<UStaticMeshComponent*> BootComps = Visuals->GetSlotMeshComponents(EGearSlot::Boots);
+	TestEqual(TEXT("VanguardChest attaches 1 mesh"), ChestComps.Num(), 1);
+	if (ChestComps.Num() == 1)
+	{
+		TestEqual(TEXT("VanguardChest attaches to spine_03"), ChestComps[0]->GetAttachSocketName(), FName(TEXT("spine_03")));
+	}
+	TestEqual(TEXT("SwiftBoots attaches paired 2 meshes"), BootComps.Num(), 2);
+	if (BootComps.Num() == 2)
+	{
+		TestEqual(TEXT("SwiftBoots[0] attaches to foot_l"), BootComps[0]->GetAttachSocketName(), FName(TEXT("foot_l")));
+		TestEqual(TEXT("SwiftBoots[1] attaches to foot_r"), BootComps[1]->GetAttachSocketName(), FName(TEXT("foot_r")));
+	}
+
+	// Transmog foundation: override TrainingSword visually with ChampionBlade while keeping TrainingSword stats
+	Equip->EquipItem(TrainingSword);
+	TestFalse(TEXT("Mismatched slot transmog rejected"), Equip->SetTransmogOverride(EGearSlot::Chest, ChampionBlade->Appearance));
+	TestTrue(TEXT("Valid Weapon transmog accepted"), Equip->SetTransmogOverride(EGearSlot::Weapon, ChampionBlade->Appearance));
+	TestEqual(TEXT("Equipped item remains TrainingSword (stats unchanged)"), Equip->GetEquippedItem(EGearSlot::Weapon), TrainingSword);
+	TestEqual(TEXT("Effective appearance resolves to ChampionBlade transmog"), Equip->GetEffectiveAppearance(EGearSlot::Weapon), ChampionBlade->Appearance.Get());
+	WeaponComps = Visuals->GetSlotMeshComponents(EGearSlot::Weapon);
+	TestTrue(TEXT("Transmogged weapon renders ChampionBlade scale (1.14)"), WeaponComps.Num() == 1 && FMath::IsNearlyEqual(WeaponComps[0]->GetRelativeScale3D().X, 1.14, 0.01));
+
+	// WoW empty-slot rule: unequipping Weapon hides even a transmogged slot; re-equipping restores the transmog
+	Equip->UnequipSlot(EGearSlot::Weapon);
+	TestNull(TEXT("Empty slot has null effective appearance even with transmog override"), Equip->GetEffectiveAppearance(EGearSlot::Weapon));
+	TestEqual(TEXT("Unequipped weapon removes all weapon meshes"), Visuals->GetSlotMeshComponents(EGearSlot::Weapon).Num(), 0);
+	TestFalse(TEXT("Unequipped weapon keeps legacy WeaponMesh hidden"), Adv->WeaponMesh->IsVisible());
+	Equip->EquipItem(TrainingSword);
+	TestEqual(TEXT("Re-equipping weapon restores transmog appearance"), Equip->GetEffectiveAppearance(EGearSlot::Weapon), ChampionBlade->Appearance.Get());
+
+	// Hide Slot toggle (e.g. Hide Chest) hides visuals without removing stats
+	const float MaxHealthWithChest = Adv->FindComponentByClass<UHealthComponent>()->MaxHealth;
+	Equip->SetSlotVisualHidden(EGearSlot::Chest, true);
+	TestNull(TEXT("Hidden Chest slot has null effective appearance"), Equip->GetEffectiveAppearance(EGearSlot::Chest));
+	TestEqual(TEXT("Hidden Chest removes chest mesh"), Visuals->GetSlotMeshComponents(EGearSlot::Chest).Num(), 0);
+	TestEqual(TEXT("Hidden Chest preserves equipped MaxHealth stats"), Adv->FindComponentByClass<UHealthComponent>()->MaxHealth, MaxHealthWithChest, 0.01f);
+	Equip->SetSlotVisualHidden(EGearSlot::Chest, false);
+	TestEqual(TEXT("Unhiding Chest restores chest mesh"), Visuals->GetSlotMeshComponents(EGearSlot::Chest).Num(), 1);
+
+	// Unequipping Boots removes both foot meshes cleanly
+	Equip->UnequipSlot(EGearSlot::Boots);
+	TestEqual(TEXT("Unequipping Boots removes both paired meshes"), Visuals->GetSlotMeshComponents(EGearSlot::Boots).Num(), 0);
 
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);

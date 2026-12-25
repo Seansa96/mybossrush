@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EquipmentComponent.h"
+#include "GearAppearanceDefinition.h"
 
 UEquipmentComponent::UEquipmentComponent()
 {
@@ -69,6 +70,76 @@ bool UEquipmentComponent::IsSlotOccupied(EGearSlot Slot) const
 bool UEquipmentComponent::CanEquipItem(UGearItemDefinition* ItemDefinition) const
 {
 	return ItemDefinition && IsKnownSlot(ItemDefinition->GearSlot);
+}
+
+bool UEquipmentComponent::SetTransmogOverride(EGearSlot Slot, UGearAppearanceDefinition* Appearance)
+{
+	if (!IsKnownSlot(Slot))
+	{
+		return false;
+	}
+	if (!Appearance)
+	{
+		ClearTransmogOverride(Slot);
+		return true;
+	}
+	if (Appearance->AppearanceSlot != Slot)
+	{
+		return false;
+	}
+
+	TransmogOverrides.Add(Slot, Appearance);
+	OnEquipmentChanged.Broadcast(this);
+	return true;
+}
+
+void UEquipmentComponent::ClearTransmogOverride(EGearSlot Slot)
+{
+	if (TransmogOverrides.Remove(Slot) > 0)
+	{
+		OnEquipmentChanged.Broadcast(this);
+	}
+}
+
+UGearAppearanceDefinition* UEquipmentComponent::GetTransmogOverride(EGearSlot Slot) const
+{
+	const TObjectPtr<UGearAppearanceDefinition>* Found = TransmogOverrides.Find(Slot);
+	return Found ? Found->Get() : nullptr;
+}
+
+void UEquipmentComponent::SetSlotVisualHidden(EGearSlot Slot, bool bHidden)
+{
+	if (!IsKnownSlot(Slot))
+	{
+		return;
+	}
+	const bool bChanged = bHidden
+		? (!HiddenVisualSlots.Contains(Slot) && (HiddenVisualSlots.Add(Slot), true))
+		: (HiddenVisualSlots.Remove(Slot) > 0);
+	if (bChanged)
+	{
+		OnEquipmentChanged.Broadcast(this);
+	}
+}
+
+bool UEquipmentComponent::IsSlotVisualHidden(EGearSlot Slot) const
+{
+	return HiddenVisualSlots.Contains(Slot);
+}
+
+UGearAppearanceDefinition* UEquipmentComponent::GetEffectiveAppearance(EGearSlot Slot) const
+{
+	// WoW-style rule: empty slots show nothing (even if a transmog override is set), and hidden slots show nothing.
+	const UGearItemDefinition* Equipped = GetEquippedItem(Slot);
+	if (!Equipped || HiddenVisualSlots.Contains(Slot))
+	{
+		return nullptr;
+	}
+	if (UGearAppearanceDefinition* Override = GetTransmogOverride(Slot))
+	{
+		return Override;
+	}
+	return Equipped->Appearance.Get();
 }
 
 void UEquipmentComponent::InitializeEquipmentSlots()

@@ -16,6 +16,7 @@ class UCombatStatusComponent;
 class UCombatTargetingComponent;
 class UDodgeComponent;
 class UEquipmentComponent;
+class UEquipmentVisualComponent;
 class UGearItemDefinition;
 class UGoldComponent;
 class UHealthComponent;
@@ -122,6 +123,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UEquipmentComponent> EquipmentComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UEquipmentVisualComponent> EquipmentVisualComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWeaponDamageComponent> WeaponDamageComponent;

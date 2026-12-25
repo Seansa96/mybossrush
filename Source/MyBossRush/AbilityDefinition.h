@@ -26,13 +26,13 @@ class MYBOSSRUSH_API UAbilityDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability")
 	FText DisplayName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|Presentation")
 	TObjectPtr<UTexture2D> Icon;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (MultiLine = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability", meta = (MultiLine = "true"))
 	FText Description;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Progression", meta = (ClampMin = "0", UIMin = "0", UIMax = "10"))
@@ -47,34 +47,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Progression", meta = (ClampMin = "0", UIMin = "0", UIMax = "500"))
 	int32 VendorTestGoldCost = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "250.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "250.0"))
 	float BaseDamage = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Resource", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Resource", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
 	float ManaCost = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0"))
 	float Cooldown = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
 	float CastTime = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Timing")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
 	bool bHasCastTime = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Timing")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
 	bool bTriggersGlobalCooldown = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Casting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Casting")
 	bool bCanBeUsedWhileCasting = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Casting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Casting")
 	bool bCancelsCurrentCast = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Movement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Movement")
 	bool bCanContinueDuringDodge = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Targeting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Targeting")
 	bool bRequiresTarget = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect")
@@ -128,19 +128,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect")
 	FLinearColor StatusBadgeColor = FLinearColor(0.35f, 0.72f, 1.0f, 1.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Animation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Animation")
 	TObjectPtr<UAnimMontage> AttackMontage = nullptr;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Animation", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.5"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Animation", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.5"))
 	float ContactTime = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|Animation", meta = (ClampMin = "0.1", UIMin = "0.25", UIMax = "3.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Animation", meta = (ClampMin = "0.1", UIMin = "0.25", UIMax = "3.0"))
 	float MontagePlayRate = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|VFX")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|VFX")
 	TObjectPtr<UParticleSystem> HitImpactEffect = nullptr;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability|VFX", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "3.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|VFX", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "3.0"))
 	float HitImpactScale = 1.25f;
 
 	/** Seconds before deactivating a spawned hit impact emitter (prevents looping emitters like P_Sparks from spouting forever). */
