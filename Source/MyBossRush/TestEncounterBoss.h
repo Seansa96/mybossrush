@@ -32,10 +32,31 @@ enum class EBossAttackType : uint8
 	ShadowLaser
 };
 
+USTRUCT(BlueprintType)
+struct FSevarogEffectStyle
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect") TObjectPtr<UParticleSystem> Particle;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(ClampMin=".01", UIMin=".05", UIMax="5")) float Scale = .5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(ClampMin=".05", UIMin=".1", UIMax="5")) float Lifetime = .7f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect") FVector Offset = FVector(0,0,45);
+};
+
 UCLASS()
 class MYBOSSRUSH_API ATestEncounterBoss : public AActor, public ITargetableInterface
 {
 	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Soul Bolt") FSevarogEffectStyle SoulCastEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Soul Bolt") FSevarogEffectStyle SoulImpactEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Cataclysm") FSevarogEffectStyle CataclysmChannelEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Cataclysm") FSevarogEffectStyle CataclysmBlastEffect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Shackles") FSevarogEffectStyle ShacklesPulseEffect;
+private:
+	void SpawnSpellEffect(const FSevarogEffectStyle& Style, AActor* At, bool bChannel = false);
+	TWeakObjectPtr<UParticleSystemComponent> SpellChannel;
+	struct FTimedSpellEffect { TWeakObjectPtr<UParticleSystemComponent> Particle; double End; };
+	TArray<FTimedSpellEffect> SpellEffects;
 public:
 	ATestEncounterBoss();
 	virtual void BeginPlay() override;
