@@ -59,7 +59,7 @@ if not mesh.get_material(0) or mesh.get_material(0).get_path_name().startswith('
 bp='/Game/Blueprints/Encounter/BP_EncounterVendor'
 cdo=unreal.get_default_object(assets.load_blueprint_class(bp))
 component=cdo.get_editor_property('vendor_mesh')
-if component.static_mesh.get_path_name().startswith('/Engine/BasicShapes/'):
+if not cdo.get_editor_property('visual_mesh') and component.static_mesh.get_path_name().startswith('/Engine/BasicShapes/'):
     box=mesh.get_bounding_box()
     height=box.max.z-box.min.z
     if height<=0: raise RuntimeError('Invalid merchant dimensions')
@@ -69,5 +69,7 @@ if component.static_mesh.get_path_name().startswith('/Engine/BasicShapes/'):
     component.set_editor_property('override_materials',[])
     component.set_relative_scale3d(unreal.Vector(scale,scale,scale))
     component.set_relative_location(unreal.Vector(-center.x*scale,-center.y*scale,-90-box.min.z*scale),False,False)
+    cdo.set_editor_property('visual_mesh',mesh)
+    cdo.set_editor_property('visual_transform',component.get_relative_transform())
     assets.save_asset(bp)
 unreal.log('MERCHANT_INSTALLED: '+str(mesh.get_material(0))+'; static model with original plinth; vendor mechanics unchanged')

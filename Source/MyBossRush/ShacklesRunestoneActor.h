@@ -12,6 +12,7 @@ class UCapsuleComponent;
 class UCombatStatusComponent;
 class UHealthComponent;
 class UStaticMeshComponent;
+class UStaticMesh;
 class UTextRenderComponent;
 
 UCLASS(Blueprintable)
@@ -42,6 +43,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Encounter|Shackles")
 	TObjectPtr<UStaticMeshComponent> StoneMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Runestone|Appearance") TObjectPtr<UStaticMesh> VisualMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Runestone|Appearance") FTransform VisualTransform;
+	virtual void OnConstruction(const FTransform& Transform) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Encounter|Shackles")
 	TObjectPtr<UHealthComponent> Health;

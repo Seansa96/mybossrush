@@ -1,5 +1,14 @@
 @echo off
 setlocal
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\BuildScripts\IsPreviewCurrent.ps1"
+if errorlevel 1 (
+  echo Refreshing the Codex preview. Close any running preview before continuing.
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\BuildScripts\RefreshPreview.ps1"
+  if errorlevel 1 (
+    pause
+    exit /b 1
+  )
+)
 set "PREVIEW=%~dp0..\Saved\FreePresentationVerification\MyBossRush.uproject"
 if not exist "%PREVIEW%" (
   echo Courtyard preview is not installed. See Docs/Courtyard.md.

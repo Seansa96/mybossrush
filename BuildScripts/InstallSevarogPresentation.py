@@ -67,13 +67,15 @@ stone_path='/Game/Blueprints/Encounter/BP_ShacklesRunestone'
 stone=unreal.get_default_object(assets.load_blueprint_class(stone_path))
 component=stone.get_component_by_class(unreal.StaticMeshComponent)
 mesh=assets.load_asset('/Game/Environment/Courtyard/wall_pillar')
-if mesh and component and component.static_mesh.get_path_name().startswith('/Engine/BasicShapes/'):
+if mesh and component and not stone.get_editor_property('visual_mesh') and component.static_mesh.get_path_name().startswith('/Engine/BasicShapes/'):
     box=mesh.get_bounding_box()
     extent=box.max-box.min
     scale=unreal.Vector(95/max(.01,extent.x),95/max(.01,extent.y),200/max(.01,extent.z))
     component.set_static_mesh(mesh)
     component.set_relative_scale3d(scale)
     component.set_relative_location((box.min+box.max)*(-.5)*scale,False,False)
+    stone.set_editor_property('visual_mesh',mesh)
+    stone.set_editor_property('visual_transform',component.get_relative_transform())
     assets.save_asset(stone_path)
 
 for name in ('MI_Quinn_01','MI_Quinn_02'):
