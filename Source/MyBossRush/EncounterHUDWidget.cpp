@@ -43,6 +43,32 @@ FString AbbreviateAbilityName(const FString& FullName)
 	}
 	return Short;
 }
+
+void SetTextIfChanged(UTextBlock* Block, FString& Cache, const FString& NewValue)
+{
+	if (!Block) return;
+	if (Cache != NewValue)
+	{
+		Cache = NewValue;
+		Block->SetText(FText::FromString(NewValue));
+	}
+}
+
+void SetVisibilityIfChanged(UWidget* Widget, ESlateVisibility NewVisibility)
+{
+	if (Widget && Widget->GetVisibility() != NewVisibility)
+	{
+		Widget->SetVisibility(NewVisibility);
+	}
+}
+
+void SetPercentIfChanged(UProgressBar* Bar, float NewPercent)
+{
+	if (Bar && !FMath::IsNearlyEqual(Bar->GetPercent(), NewPercent, 0.0005f))
+	{
+		Bar->SetPercent(NewPercent);
+	}
+}
 }
 
 void UEncounterHUDWidget::NativePreConstruct()
@@ -719,16 +745,45 @@ void UEncounterHUDWidget::RefreshActionBar()
 		if (!Widgets.Frame || !Widgets.Label) continue;
 		if (Widgets.Icon)
 		{
-			Widgets.Icon->SetBrushFromTexture(Data.Icon);
-			Widgets.Icon->SetVisibility(Data.Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-			Widgets.Icon->SetColorAndOpacity(Data.bIsUsable ? FLinearColor::White : FLinearColor(.4f, .4f, .4f, 1.f));
+			if (!Widgets.bInitialized || Widgets.LastIcon != Data.Icon)
+			{
+				Widgets.LastIcon = Data.Icon;
+				Widgets.Icon->SetBrushFromTexture(Data.Icon);
+			}
+			const ESlateVisibility IconVis = Data.Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+			if (!Widgets.bInitialized || Widgets.LastIconVisibility != IconVis)
+			{
+				Widgets.LastIconVisibility = IconVis;
+				Widgets.Icon->SetVisibility(IconVis);
+			}
+			const FLinearColor IconTint = Data.bIsUsable ? FLinearColor::White : FLinearColor(.4f, .4f, .4f, 1.f);
+			if (!Widgets.bInitialized || !Widgets.LastIconTint.Equals(IconTint, 0.002f))
+			{
+				Widgets.LastIconTint = IconTint;
+				Widgets.Icon->SetColorAndOpacity(IconTint);
+			}
 		}
 
 		if (!Data.bHasAbility)
 		{
-			Widgets.Frame->SetBrushColor(ActionBarEmptyColor);
-			Widgets.Label->SetText(FText::FromString(FString::Printf(TEXT("[%d]\n--"), i + 1)));
-			Widgets.Label->SetColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.55f, 0.58f, 0.8f)));
+			const FString EmptyLabel = FString::Printf(TEXT("[%d]\n--"), i + 1);
+			const FLinearColor EmptyTextColor(0.55f, 0.55f, 0.58f, 0.8f);
+			if (!Widgets.bInitialized || !Widgets.LastFrameColor.Equals(ActionBarEmptyColor, 0.002f))
+			{
+				Widgets.LastFrameColor = ActionBarEmptyColor;
+				Widgets.Frame->SetBrushColor(ActionBarEmptyColor);
+			}
+			if (!Widgets.bInitialized || Widgets.LastLabel != EmptyLabel)
+			{
+				Widgets.LastLabel = EmptyLabel;
+				Widgets.Label->SetText(FText::FromString(EmptyLabel));
+			}
+			if (!Widgets.bInitialized || !Widgets.LastLabelColor.Equals(EmptyTextColor, 0.002f))
+			{
+				Widgets.LastLabelColor = EmptyTextColor;
+				Widgets.Label->SetColorAndOpacity(FSlateColor(EmptyTextColor));
+			}
+			Widgets.bInitialized = true;
 			continue;
 		}
 
@@ -777,9 +832,23 @@ void UEncounterHUDWidget::RefreshActionBar()
 			BottomLine = TEXT("Ready");
 		}
 
-		Widgets.Frame->SetBrushColor(BgColor);
-		Widgets.Label->SetText(FText::FromString(Data.Icon ? (BottomLine == TEXT("Ready") ? FString() : BottomLine) : ShortName + TEXT("\n") + BottomLine));
-		Widgets.Label->SetColorAndOpacity(FSlateColor(TextColor));
+		const FString FinalLabel = Data.Icon ? (BottomLine == TEXT("Ready") ? FString() : BottomLine) : ShortName + TEXT("\n") + BottomLine;
+		if (!Widgets.bInitialized || !Widgets.LastFrameColor.Equals(BgColor, 0.002f))
+		{
+			Widgets.LastFrameColor = BgColor;
+			Widgets.Frame->SetBrushColor(BgColor);
+		}
+		if (!Widgets.bInitialized || Widgets.LastLabel != FinalLabel)
+		{
+			Widgets.LastLabel = FinalLabel;
+			Widgets.Label->SetText(FText::FromString(FinalLabel));
+		}
+		if (!Widgets.bInitialized || !Widgets.LastLabelColor.Equals(TextColor, 0.002f))
+		{
+			Widgets.LastLabelColor = TextColor;
+			Widgets.Label->SetColorAndOpacity(FSlateColor(TextColor));
+		}
+		Widgets.bInitialized = true;
 	}
 }
 
@@ -789,10 +858,10 @@ void UEncounterHUDWidget::RefreshStatusContainer(UHorizontalBox* Container, bool
 
 	if (!bVisible || Views.Num() == 0)
 	{
-		Container->SetVisibility(ESlateVisibility::Collapsed);
+		SetVisibilityIfChanged(Container, ESlateVisibility::Collapsed);
 		return;
 	}
-	Container->SetVisibility(ESlateVisibility::HitTestInvisible);
+	SetVisibilityIfChanged(Container, ESlateVisibility::HitTestInvisible);
 
 	bool bNeedsRebuild = (Cache.Num() != Views.Num());
 	if (!bNeedsRebuild)
@@ -847,7 +916,7 @@ void UEncounterHUDWidget::RefreshStatusContainer(UHorizontalBox* Container, bool
 		if (Cache[i].Label)
 		{
 			const FString Short = AbbreviateAbilityName(View.DisplayName.ToString());
-			Cache[i].Label->SetText(FText::FromString(FString::Printf(TEXT("%s %.1fs"), *Short, View.RemainingDuration)));
+			SetTextIfChanged(Cache[i].Label, Cache[i].LastLabel, FString::Printf(TEXT("%s %.1fs"), *Short, View.RemainingDuration));
 		}
 	}
 }
@@ -866,9 +935,13 @@ void UEncounterHUDWidget::RefreshHUD()
 	}
 	if (DamageFeedbackBorder)
 	{
-		DamageFeedbackBorder->SetBrushColor(HitColor);
-		DamageFeedbackBorder->SetRenderOpacity(HitAlpha * FMath::Clamp(DamageFeedbackStrength, 0.f, 1.f));
-		DamageFeedbackBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
+		const float TargetOpacity = HitAlpha * FMath::Clamp(DamageFeedbackStrength, 0.f, 1.f);
+		if (TargetOpacity > 0.001f || DamageFeedbackBorder->GetRenderOpacity() > 0.001f)
+		{
+			DamageFeedbackBorder->SetBrushColor(HitColor);
+			DamageFeedbackBorder->SetRenderOpacity(TargetOpacity);
+		}
+		SetVisibilityIfChanged(DamageFeedbackBorder, ESlateVisibility::HitTestInvisible);
 	}
 	if (PlayerHealthText && bHasRestingHealthTextColor)
 	{
@@ -881,20 +954,20 @@ void UEncounterHUDWidget::RefreshHUD()
 
 	if (BossNameText)
 	{
-		BossNameText->SetVisibility(BossVisibility);
-		if (bHasBoss) BossNameText->SetText(GetBossDisplayName());
+		SetVisibilityIfChanged(BossNameText, BossVisibility);
+		if (bHasBoss) SetTextIfChanged(BossNameText, CachedBossName, GetBossDisplayName().ToString());
 	}
 	if (BossHealthBar)
 	{
-		BossHealthBar->SetVisibility(BossVisibility);
-		BossHealthBar->SetPercent(GetBossHealthPercent());
+		SetVisibilityIfChanged(BossHealthBar, BossVisibility);
+		SetPercentIfChanged(BossHealthBar, GetBossHealthPercent());
 	}
 	if (BossHealthText)
 	{
-		BossHealthText->SetVisibility(BossVisibility);
+		SetVisibilityIfChanged(BossHealthText, BossVisibility);
 		if (bHasBoss)
 		{
-			BossHealthText->SetText(FText::FromString(FString::Printf(TEXT("%.0f / %.0f"), GetBossCurrentHealth(), GetBossMaxHealth())));
+			SetTextIfChanged(BossHealthText, CachedBossHealth, FString::Printf(TEXT("%.0f / %.0f"), GetBossCurrentHealth(), GetBossMaxHealth()));
 		}
 	}
 
@@ -905,7 +978,7 @@ void UEncounterHUDWidget::RefreshHUD()
 	const ESlateVisibility CastVisibility = bCasting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 	if (BossCastAlertBorder)
 	{
-		BossCastAlertBorder->SetVisibility(CastVisibility);
+		SetVisibilityIfChanged(BossCastAlertBorder, CastVisibility);
 		if (bCasting)
 		{
 			if (bInterruptible)
@@ -923,24 +996,30 @@ void UEncounterHUDWidget::RefreshHUD()
 	}
 	if (BossWindupBar)
 	{
-		BossWindupBar->SetVisibility(CastVisibility);
-		BossWindupBar->SetPercent(GetBossWindupPercent());
-		FLinearColor CastColor = BossWindupColor;
-		if (bInterruptible) CastColor = BossInterruptibleCastColor;
-		else if (BossAttack == EBossAttackType::GrandCataclysm) CastColor = BossCataclysmCastColor;
-		else if (BossAttack == EBossAttackType::ShacklesOfNight || BossAttack == EBossAttackType::ShadowLaser) CastColor = BossShacklesCastColor;
-		BossWindupBar->SetFillColorAndOpacity(CastColor);
+		SetVisibilityIfChanged(BossWindupBar, CastVisibility);
+		SetPercentIfChanged(BossWindupBar, GetBossWindupPercent());
+		if (bCasting)
+		{
+			FLinearColor CastColor = BossWindupColor;
+			if (bInterruptible) CastColor = BossInterruptibleCastColor;
+			else if (BossAttack == EBossAttackType::GrandCataclysm) CastColor = BossCataclysmCastColor;
+			else if (BossAttack == EBossAttackType::ShacklesOfNight || BossAttack == EBossAttackType::ShadowLaser) CastColor = BossShacklesCastColor;
+			if (!BossWindupBar->GetFillColorAndOpacity().Equals(CastColor, 0.002f))
+			{
+				BossWindupBar->SetFillColorAndOpacity(CastColor);
+			}
+		}
 	}
 	if (BossWindupText)
 	{
-		BossWindupText->SetVisibility(CastVisibility);
+		SetVisibilityIfChanged(BossWindupText, CastVisibility);
 		if (bCasting)
 		{
 			const FString CastName = GetBossCastName().ToString();
 			const FString Label = bInterruptible
 				? FString::Printf(TEXT("[INTERRUPT!]  %s  %.1fs"), *CastName, GetBossWindupRemainingSeconds())
 				: FString::Printf(TEXT("%s  %.1fs"), *CastName, GetBossWindupRemainingSeconds());
-			BossWindupText->SetText(FText::FromString(Label));
+			SetTextIfChanged(BossWindupText, CachedBossWindup, Label);
 		}
 	}
 
@@ -950,96 +1029,112 @@ void UEncounterHUDWidget::RefreshHUD()
 	const ESlateVisibility TargetVisibility = bShowTargetFrame ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 	if (TargetFrameBorder)
 	{
-		TargetFrameBorder->SetVisibility(TargetVisibility);
-		TargetFrameBorder->SetBrushColor(bHasTarget ? TargetActiveBorderColor : TargetNoneBorderColor);
+		SetVisibilityIfChanged(TargetFrameBorder, TargetVisibility);
+		const FLinearColor BorderCol = bHasTarget ? TargetActiveBorderColor : TargetNoneBorderColor;
+		if (!TargetFrameBorder->GetBrushColor().Equals(BorderCol, 0.002f))
+		{
+			TargetFrameBorder->SetBrushColor(BorderCol);
+		}
 	}
 	if (TargetNameText)
 	{
-		TargetNameText->SetVisibility(TargetVisibility);
-		TargetNameText->SetText(GetCurrentTargetDisplayName());
-		TargetNameText->SetColorAndOpacity(FSlateColor(bHasTarget ? FLinearColor(1.0f, 0.95f, 0.65f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.70f, 0.85f)));
+		SetVisibilityIfChanged(TargetNameText, TargetVisibility);
+		SetTextIfChanged(TargetNameText, CachedTargetName, GetCurrentTargetDisplayName().ToString());
+		const FLinearColor NameCol = bHasTarget ? FLinearColor(1.0f, 0.95f, 0.65f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.70f, 0.85f);
+		if (!TargetNameText->GetColorAndOpacity().GetSpecifiedColor().Equals(NameCol, 0.002f))
+		{
+			TargetNameText->SetColorAndOpacity(FSlateColor(NameCol));
+		}
 	}
 	if (TargetHealthBar)
 	{
-		TargetHealthBar->SetVisibility(TargetVisibility);
-		TargetHealthBar->SetPercent(bHasTarget ? GetCurrentTargetHealthPercent() : 0.0f);
-		TargetHealthBar->SetFillColorAndOpacity(bHasTarget ? TargetHealthColor : FLinearColor(0.22f, 0.22f, 0.26f, 0.75f));
+		SetVisibilityIfChanged(TargetHealthBar, TargetVisibility);
+		SetPercentIfChanged(TargetHealthBar, bHasTarget ? GetCurrentTargetHealthPercent() : 0.0f);
+		const FLinearColor FillCol = bHasTarget ? TargetHealthColor : FLinearColor(0.22f, 0.22f, 0.26f, 0.75f);
+		if (!TargetHealthBar->GetFillColorAndOpacity().Equals(FillCol, 0.002f))
+		{
+			TargetHealthBar->SetFillColorAndOpacity(FillCol);
+		}
 	}
 	if (TargetHealthText)
 	{
-		TargetHealthText->SetVisibility(TargetVisibility);
+		SetVisibilityIfChanged(TargetHealthText, TargetVisibility);
 		if (bHasTarget)
 		{
 			const float Pct = GetCurrentTargetHealthPercent() * 100.0f;
-			TargetHealthText->SetText(FText::FromString(FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetCurrentTargetHealth(), GetCurrentTargetMaxHealth(), Pct)));
+			SetTextIfChanged(TargetHealthText, CachedTargetHealth, FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetCurrentTargetHealth(), GetCurrentTargetMaxHealth(), Pct));
 		}
 		else
 		{
-			TargetHealthText->SetText(FText::FromString(TEXT("No Target")));
+			SetTextIfChanged(TargetHealthText, CachedTargetHealth, TEXT("No Target"));
 		}
 	}
 
 	if (PlayerHealthBar)
 	{
-		PlayerHealthBar->SetPercent(GetPlayerHealthPercent());
+		SetPercentIfChanged(PlayerHealthBar, GetPlayerHealthPercent());
 	}
 	if (PlayerHealthText)
 	{
 		const float Pct = GetPlayerHealthPercent() * 100.0f;
-		PlayerHealthText->SetText(FText::FromString(FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetPlayerCurrentHealth(), GetPlayerMaxHealth(), Pct)));
+		SetTextIfChanged(PlayerHealthText, CachedPlayerHealth, FString::Printf(TEXT("%.0f / %.0f  |  %.0f%%"), GetPlayerCurrentHealth(), GetPlayerMaxHealth(), Pct));
 	}
 	if (PlayerManaBar)
 	{
-		PlayerManaBar->SetPercent(GetPlayerManaPercent());
+		SetPercentIfChanged(PlayerManaBar, GetPlayerManaPercent());
 	}
 	if (PlayerManaText)
 	{
-		PlayerManaText->SetText(FText::FromString(FString::Printf(TEXT("Mana  %.0f / %.0f"), GetPlayerCurrentMana(), GetPlayerMaxMana())));
+		SetTextIfChanged(PlayerManaText, CachedPlayerMana, FString::Printf(TEXT("Mana  %.0f / %.0f"), GetPlayerCurrentMana(), GetPlayerMaxMana()));
 	}
 
 	if (DodgeRechargeBar)
 	{
 		const float BarPercent = (GetDodgeCharges() >= GetDodgeMaxCharges() && GetDodgeMaxCharges() > 0) ? 1.0f : GetDodgeRechargeProgress();
-		DodgeRechargeBar->SetPercent(BarPercent);
+		SetPercentIfChanged(DodgeRechargeBar, BarPercent);
 	}
 	if (DodgeStatusText)
 	{
-		DodgeStatusText->SetText(GetDodgeStatusText());
+		SetTextIfChanged(DodgeStatusText, CachedDodgeStatus, GetDodgeStatusText().ToString());
 	}
 	if (StrikeStatusText)
 	{
 		// Hide legacy single-ability Strike text when the WoW-style ActionBarBox is active so the bottom HUD stays clean.
 		if (ActionBarBox && bShowActionBar)
 		{
-			StrikeStatusText->SetVisibility(ESlateVisibility::Collapsed);
+			SetVisibilityIfChanged(StrikeStatusText, ESlateVisibility::Collapsed);
 		}
 		else
 		{
-			StrikeStatusText->SetVisibility(ESlateVisibility::HitTestInvisible);
-			StrikeStatusText->SetText(GetStrikeStatusText());
-			StrikeStatusText->SetColorAndOpacity(FSlateColor(IsStrikeInsufficientMana() ? StrikeInsufficientManaColor : StrikeReadyColor));
+			SetVisibilityIfChanged(StrikeStatusText, ESlateVisibility::HitTestInvisible);
+			SetTextIfChanged(StrikeStatusText, CachedStrikeStatus, GetStrikeStatusText().ToString());
+			const FLinearColor StrikeCol = IsStrikeInsufficientMana() ? StrikeInsufficientManaColor : StrikeReadyColor;
+			if (!StrikeStatusText->GetColorAndOpacity().GetSpecifiedColor().Equals(StrikeCol, 0.002f))
+			{
+				StrikeStatusText->SetColorAndOpacity(FSlateColor(StrikeCol));
+			}
 		}
 	}
 
 	if (EncounterMessageText)
 	{
-		const FText Message = GetEncounterMessageText();
+		const FString Message = GetEncounterMessageText().ToString();
 		const bool bHasMessage = !Message.IsEmpty();
-		EncounterMessageText->SetVisibility(bHasMessage ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		SetVisibilityIfChanged(EncounterMessageText, bHasMessage ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (bHasMessage)
 		{
-			EncounterMessageText->SetText(Message);
+			SetTextIfChanged(EncounterMessageText, CachedEncounterMessage, Message);
 		}
 	}
 
 	if (InteractionPromptText)
 	{
-		const FText Prompt = GetInteractionPromptText();
+		const FString Prompt = GetInteractionPromptText().ToString();
 		const bool bHasPrompt = !Prompt.IsEmpty();
-		InteractionPromptText->SetVisibility(bHasPrompt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		SetVisibilityIfChanged(InteractionPromptText, bHasPrompt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (bHasPrompt)
 		{
-			InteractionPromptText->SetText(Prompt);
+			SetTextIfChanged(InteractionPromptText, CachedInteractionPrompt, Prompt);
 		}
 	}
 

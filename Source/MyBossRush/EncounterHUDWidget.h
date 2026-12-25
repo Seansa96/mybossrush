@@ -369,6 +369,13 @@ private:
 		TObjectPtr<UTextBlock> Label = nullptr;
 		TObjectPtr<UTextBlock> Hotkey = nullptr;
 		TObjectPtr<UImage> Icon = nullptr;
+		TObjectPtr<UTexture2D> LastIcon = nullptr;
+		FString LastLabel;
+		FLinearColor LastFrameColor = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+		FLinearColor LastLabelColor = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+		FLinearColor LastIconTint = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+		ESlateVisibility LastIconVisibility = ESlateVisibility::Visible;
+		bool bInitialized = false;
 	};
 
 	struct FStatusBadgeWidgets
@@ -376,7 +383,20 @@ private:
 		FName StatusId = NAME_None;
 		TObjectPtr<UBorder> Frame = nullptr;
 		TObjectPtr<UTextBlock> Label = nullptr;
+		FString LastLabel;
 	};
+
+	FString CachedBossName;
+	FString CachedBossHealth;
+	FString CachedBossWindup;
+	FString CachedTargetName;
+	FString CachedTargetHealth;
+	FString CachedPlayerHealth;
+	FString CachedPlayerMana;
+	FString CachedDodgeStatus;
+	FString CachedStrikeStatus;
+	FString CachedEncounterMessage;
+	FString CachedInteractionPrompt;
 
 	void ApplyStyleColors();
 	void BindPlayerHealth();
