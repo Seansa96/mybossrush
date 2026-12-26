@@ -159,6 +159,11 @@ void AShadowLaserEyeActor::UpdateAimTowardTarget()
 
 bool AShadowLaserEyeActor::IsPointInsideBeam(const FVector& WorldPosition) const
 {
+	return InsideLane(BeamOrigin, BeamDirection2D, BeamLength, BeamHalfWidth, WorldPosition);
+}
+
+bool AShadowLaserEyeActor::InsideLane(FVector BeamOrigin, FVector BeamDirection2D, float BeamLength, float BeamHalfWidth, FVector WorldPosition)
+{
 	const FVector2D Origin2D(BeamOrigin.X, BeamOrigin.Y);
 	const FVector2D Dir2D(BeamDirection2D.X, BeamDirection2D.Y);
 	const FVector2D Point2D(WorldPosition.X, WorldPosition.Y);

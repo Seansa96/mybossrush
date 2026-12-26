@@ -1,0 +1,107 @@
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "InfernalLord.h"
+#include "AdventurerCharacter.h"
+#include "EncounterArenaGate.h"
+#include "MyBossRushGameMode.h"
+#include "HealthComponent.h"
+#include "AbilityComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInfernalEncounterTest, "MyBossRush.Infernal.Sequence",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FInfernalEncounterTest::RunTest(const FString&)
+{
+	UWorld::InitializationValues Settings;
+	Settings.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Settings);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	auto* Player = World->SpawnActor<AAdventurerCharacter>(FVector(0,0,100), FRotator::ZeroRotator);
+	auto* Boss = World->SpawnActor<AInfernalLord>(FVector(500,0,100), FRotator::ZeroRotator);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+	World->GetWorldSettings()->NotifyMatchStarted();
+	auto* HP = Player->FindComponentByClass<UHealthComponent>();
+	HP->MaxHealth = 5000;
+	HP->ResetHealth();
+	Boss->ResetEncounter(Player);
+	TestTrue(TEXT("Imported clips"), Boss->IdleAnimation && Boss->Roar && Boss->ChannelAnimation && Boss->DeathAnimation);
+	Boss->SetEncounterActive(true);
+	using M = AInfernalLord::EMove;
+	auto Finish = [Boss]() { Boss->Tick(Boss->Duration+.001f); };
+	Finish();
+	TestEqual(TEXT("Dodge window"), Boss->Duration, .5f);
+	Finish();
+	Finish();
+	TestEqual(TEXT("Charge damage"), HP->CurrentHealth, 4980.f);
+	TestTrue(TEXT("Stun"), Boss->StunLeft > 0);
+	Finish();
+	TestFalse(TEXT("Rain cannot be interrupted"), Boss->TryInterruptCast());
+	Finish();
+	TestEqual(TEXT("Impact count"), Boss->Meteors.Num(), 20);
+	Finish();
+	Finish();
+	TestTrue(TEXT("Rage interruptible"), Boss->IsCurrentCastInterruptible());
+	Finish();
+	TestTrue(TEXT("Rage reduces recovery"), Boss->Duration < Boss->Recovery);
+	Finish();
+	Finish();
+	TestTrue(TEXT("Fast combo rain"), Boss->Move == M::Rain && Boss->Duration < Boss->RainCast);
+	Finish();
+	Finish();
+	TestTrue(TEXT("Combo wall"), Boss->Move == M::Wall);
+	Finish();
+	TestEqual(TEXT("Wall launched"), Boss->Walls.Num(), 1);
+	Finish();
+	Finish();
+	Finish();
+	TestEqual(TEXT("Exposed damage"), Boss->Health->ApplyDamage(10), 15.f);
+	Finish();
+	TestEqual(TEXT("Normal damage restored"), Boss->Health->ApplyDamage(10), 10.f);
+	TestEqual(TEXT("Three imps"), Boss->Imps.Num(), 3);
+	if (Boss->Imps.Num() == 3)
+	{
+		for (auto Imp : Boss->Imps) Imp->Health->ApplyDamage(200);
+		TestEqual(TEXT("Last imp immune immediately"), Boss->Imps[2]->Health->CurrentHealth, 150.f);
+	}
+	Finish();
+	TestEqual(TEXT("Only survivor casts"), Boss->Walls.Num(), 1);
+	Finish();
+	Finish();
+	TestEqual(TEXT("Four walls"), Boss->Walls.Num(), 4);
+	HP->SetShield(5000);
+	Finish();
+	TestTrue(TEXT("Hard wipe"), HP->IsDead());
+	Boss->ResetEncounter(Player);
+	TestTrue(TEXT("Cleanup"), Boss->Walls.IsEmpty() && Boss->Imps.IsEmpty() && !Boss->IsCasting());
+	Boss->Enter(M::Rage, 3);
+	TestTrue(TEXT("Successful interrupt"), Boss->TryInterruptCast());
+	TestEqual(TEXT("No haste"), Boss->SpeedFactor, 1.f);
+	Boss->Destroy();
+	HP->ResetHealth();
+	auto* Mode = World->SpawnActor<AMyBossRushGameMode>();
+	Mode->EncounterPlayer = Player;
+	Mode->ArenaGate = World->SpawnActor<AEncounterArenaGate>(FVector(-1500,0,100), FRotator::ZeroRotator);
+	Mode->Marshal = World->SpawnActor<AActor>();
+	Mode->bInitialized = Mode->bHasLobbyGate = true;
+	Mode->PlayerStartTransform = Player->GetActorTransform();
+	TestFalse(TEXT("Closed menu rejects selection"), Mode->ChooseBoss(true));
+	Mode->bSelectingBoss = true;
+	TestTrue(TEXT("Lobby accepts selection"), Mode->ChooseBoss(true));
+	TestTrue(TEXT("Blueprint loaded"), Mode->InfernalClass && Mode->Boss && Mode->Boss->IsA(Mode->InfernalClass));
+	Mode->EnterArenaFromLobby();
+	TestTrue(TEXT("Choice survives countdown"), Mode->Boss && Mode->Boss->IsA<AInfernalLord>());
+	Mode->bSelectingBoss = true;
+	TestFalse(TEXT("No swaps during countdown"), Mode->ChooseBoss(false));
+	Mode->ReturnToLobby();
+	Mode->bSelectingBoss = true;
+	TestTrue(TEXT("Can switch back"), Mode->ChooseBoss(false) && !Mode->Boss->IsA<AInfernalLord>());
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	return true;
+}
+#endif

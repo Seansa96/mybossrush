@@ -63,8 +63,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
-	void ResetEncounter(APawn* Player);
-	void SetEncounterActive(bool bActive);
+	virtual void ResetEncounter(APawn* Player);
+	virtual void SetEncounterActive(bool bActive);
 
 	UFUNCTION(BlueprintPure, Category="Encounter")
 	bool IsWindingUp() const { return bAttacking && bWindup && ActiveAttackType == EBossAttackType::ConeCleave; }
@@ -76,28 +76,28 @@ public:
 	float GetWindupDuration() const { return WindupDuration; }
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	bool IsCasting() const { return bAttacking && bWindup && ActiveAttackType != EBossAttackType::None; }
+	virtual bool IsCasting() const { return bAttacking && bWindup && ActiveAttackType != EBossAttackType::None; }
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	bool IsCurrentCastInterruptible() const { return bAttacking && bWindup && ActiveAttackType == EBossAttackType::SoulBolt; }
+	virtual bool IsCurrentCastInterruptible() const { return bAttacking && bWindup && ActiveAttackType == EBossAttackType::SoulBolt; }
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
 	EBossAttackType GetActiveAttackType() const { return ActiveAttackType; }
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	FString GetCurrentCastName() const;
+	virtual FString GetCurrentCastName() const;
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	float GetCurrentCastDuration() const;
+	virtual float GetCurrentCastDuration() const;
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	float GetCurrentCastProgress() const;
+	virtual float GetCurrentCastProgress() const;
 
 	UFUNCTION(BlueprintPure, Category="Encounter|Cast")
-	float GetCurrentCastRemainingSeconds() const;
+	virtual float GetCurrentCastRemainingSeconds() const;
 
 	UFUNCTION(BlueprintCallable, Category="Encounter|Cast")
-	bool TryInterruptCast();
+	virtual bool TryInterruptCast();
 
 	UFUNCTION(BlueprintPure, Category="Encounter")
 	bool IsInsideCone(const FVector& WorldPosition) const;
@@ -416,7 +416,7 @@ private:
 	bool TryStartPriorityScheduledAbility();
 	void UpdateMovementTowardPlayer(float DeltaSeconds);
 	void UpdateCataclysmHazeVisuals(bool bVisible, float Progress);
-	void ApplyPresentationAssets();
+	virtual void ApplyPresentationAssets();
 	void ApplyDefaultVoiceAssets();
 	void StopAllBossAnimations();
 	void StopWindupSound();
