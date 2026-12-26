@@ -76,6 +76,44 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal") TObjectPtr<UAnimSequence> Leap;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal") TObjectPtr<USoundBase> RoarSound;
 
+	/** Scale multiplier applied to Boss MeshRelativeScale for spawned Chaos Imps. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Visuals", meta=(ClampMin="0.2", UIMin="0.25", ClampMax="1.5", UIMax="1.0"))
+	float ImpMeshScaleMultiplier = 0.50f;
+
+	/** Fire particle attached to the boss during channels, Rage, and Infernal Charge. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX")
+	TObjectPtr<UParticleSystem> BossFireAuraEffect = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.25", ClampMax="6.0", UIMax="4.0"))
+	float BossFireAuraScale = 1.6f;
+
+	/** Fire particle trailing each falling Abyssal Rain meteor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX")
+	TObjectPtr<UParticleSystem> MeteorTrailEffect = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.25", ClampMax="5.0", UIMax="3.0"))
+	float MeteorTrailScale = 1.15f;
+
+	/** Explosion burst spawned when meteors land, on Charge release/impact, and on Imp summon/death. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX")
+	TObjectPtr<UParticleSystem> FireBurstEffect = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.25", ClampMax="6.0", UIMax="4.0"))
+	float FireBurstScale = 1.35f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.2", ClampMax="5.0", UIMax="2.5"))
+	float FireBurstLifetime = 1.0f;
+
+	/** Fire particle emitters riding along each moving Wall of Flame segment. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX")
+	TObjectPtr<UParticleSystem> FlameWallEffect = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.25", ClampMax="6.0", UIMax="4.0"))
+	float FlameWallEffectScale = 1.55f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="1", UIMin="1", ClampMax="8", UIMax="6"))
+	int32 FlameWallEmittersPerSide = 3;
+
+	/** Fiery aura attached to Chaos Imps while alive. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX")
+	TObjectPtr<UParticleSystem> ImpAuraEffect = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|VFX", meta=(ClampMin="0.1", UIMin="0.2", ClampMax="4.0", UIMax="2.5"))
+	float ImpAuraScale = 0.85f;
+
 private:
 	friend class FInfernalEncounterTest;
 	enum class EMove : uint8 { Idle, Track, Locked, Charge, Rest, Rain, Falling, Rage, Dance, Wall, Exposed, Chaos, Eruption, Collapse };
@@ -95,8 +133,16 @@ private:
 	};
 	TArray<FWall> Walls;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Markers;
+	UPROPERTY(Transient) TArray<TObjectPtr<UParticleSystemComponent>> FireEmitters;
+	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> BossAuraEmitter;
+	TArray<TWeakObjectPtr<UParticleSystemComponent>> ActiveBurstEmitters;
 	int32 Used = 0;
+	int32 UsedFireEmitters = 0;
 	void Marker(const TCHAR* Shape, FVector Pos, FVector Size, FRotator Rot, FLinearColor Color);
+	void PlaceFireEmitter(UParticleSystem* Template, const FVector& Pos, float Scale);
+	void SetBossFireAuraActive(bool bActive, UParticleSystem* Template = nullptr, float Scale = 1.0f);
+	void SpawnFireBurst(const FVector& Pos, float ScaleMultiplier = 1.0f);
+	void ClearFireEmitters();
 	void ApplyPresentationAssets() override;
 	void PlayClip(UAnimSequence* Clip, bool bLoop = false);
 	void Enter(EMove NewMove, float Seconds);

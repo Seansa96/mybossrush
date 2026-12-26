@@ -17,15 +17,20 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
+#include "TimerManager.h"
 
 AInfernalLord::AInfernalLord()
 {
 	BossDisplayName = TEXT("Infernal Demon Lord");
 	BossSkeletalMesh = nullptr;
 	BossMesh->SetSkeletalMesh(nullptr);
-	MeshRelativeScale = FVector(1);
-	MeshRelativeRotation = FRotator(0,-90,0);
+	// infernal_demon_lord.fbx is authored in meters (height ~3.2 units), so 95x scales it to ~304 cm towering boss height.
+	MeshRelativeScale = FVector(95.f);
+	MeshRelativeLocation = FVector(0.f, 0.f, -90.f);
+	MeshRelativeRotation = FRotator(0.f, -90.f, 0.f);
 	BattleMusic = FSoftObjectPath(TEXT("/Game/Audio/Music/InfernalBoss.InfernalBoss"));
 }
 
@@ -72,6 +77,27 @@ void AInfernalLord::ApplyPresentationAssets()
 		}
 		VoiceComponent->EnsureCuePopulated(FName(Pool.Cue), Set);
 	}
+	if (!BossFireAuraEffect)
+		BossFireAuraEffect = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Fire.P_Fire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!MeteorTrailEffect)
+		MeteorTrailEffect = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Fire.P_Fire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!FireBurstEffect)
+		FireBurstEffect = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Explosion.P_Explosion"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!FlameWallEffect)
+		FlameWallEffect = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Fire.P_Fire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!ImpAuraEffect)
+		ImpAuraEffect = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/StarterContent/Particles/P_Fire.P_Fire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+
+	// Upgrade legacy meter-scale Blueprint CDOs (1,1,1 -> 3.2 cm) automatically so the boss is never microscopic.
+	if (BossSkeletalMesh && MeshRelativeScale.GetAbsMax() <= 2.0f)
+	{
+		const FBoxSphereBounds Bounds = BossSkeletalMesh->GetBounds();
+		if (Bounds.BoxExtent.Z > 0.0f && Bounds.BoxExtent.Z < 10.0f)
+		{
+			MeshRelativeScale = FVector(95.f);
+		}
+	}
+
 	BossMesh->SetSkeletalMesh(BossSkeletalMesh);
 	BossMesh->SetRelativeTransform(FTransform(MeshRelativeRotation, MeshRelativeLocation, MeshRelativeScale));
 	PlayClip(IdleAnimation, true);
@@ -91,6 +117,106 @@ void AInfernalLord::ResetEncounter(APawn* Player)
 	Super::ResetEncounter(Player);
 }
 
+void AInfernalLord::ClearFireEmitters()
+{
+	SetBossFireAuraActive(false);
+	for (UParticleSystemComponent* E : FireEmitters)
+	{
+		if (IsValid(E))
+		{
+			E->DeactivateSystem();
+			E->SetVisibility(false);
+		}
+	}
+	UsedFireEmitters = 0;
+	for (const TWeakObjectPtr<UParticleSystemComponent>& WeakPSC : ActiveBurstEmitters)
+	{
+		if (UParticleSystemComponent* PSC = WeakPSC.Get())
+		{
+			PSC->DeactivateSystem();
+			PSC->DestroyComponent();
+		}
+	}
+	ActiveBurstEmitters.Reset();
+}
+
+void AInfernalLord::SetBossFireAuraActive(bool bActive, UParticleSystem* Template, float Scale)
+{
+	if (!bActive || !Template)
+	{
+		if (IsValid(BossAuraEmitter))
+		{
+			BossAuraEmitter->DeactivateSystem();
+			BossAuraEmitter->SetVisibility(false);
+		}
+		return;
+	}
+	if (!IsValid(BossAuraEmitter))
+	{
+		BossAuraEmitter = NewObject<UParticleSystemComponent>(this);
+		BossAuraEmitter->bAutoActivate = false;
+		BossAuraEmitter->SetupAttachment(RootComponent);
+		BossAuraEmitter->SetRelativeLocation(FVector(0.f, 0.f, -55.f));
+		BossAuraEmitter->RegisterComponent();
+	}
+	if (BossAuraEmitter->Template != Template)
+	{
+		BossAuraEmitter->SetTemplate(Template);
+	}
+	BossAuraEmitter->SetRelativeScale3D(FVector(Scale));
+	BossAuraEmitter->SetVisibility(true);
+	if (!BossAuraEmitter->IsActive())
+	{
+		BossAuraEmitter->ActivateSystem(true);
+	}
+}
+
+void AInfernalLord::PlaceFireEmitter(UParticleSystem* Template, const FVector& Pos, float Scale)
+{
+	if (!Template) return;
+	if (UsedFireEmitters == FireEmitters.Num())
+	{
+		auto* PSC = NewObject<UParticleSystemComponent>(this);
+		PSC->bAutoActivate = false;
+		PSC->RegisterComponent();
+		FireEmitters.Add(PSC);
+	}
+	UParticleSystemComponent* PSC = FireEmitters[UsedFireEmitters++].Get();
+	if (!IsValid(PSC)) return;
+	if (PSC->Template != Template)
+	{
+		PSC->SetTemplate(Template);
+	}
+	PSC->SetWorldTransform(FTransform(FRotator::ZeroRotator, Pos, FVector(Scale)));
+	PSC->SetVisibility(true);
+	if (!PSC->IsActive())
+	{
+		PSC->ActivateSystem(true);
+	}
+}
+
+void AInfernalLord::SpawnFireBurst(const FVector& Pos, float ScaleMultiplier)
+{
+	if (!FireBurstEffect || !GetWorld()) return;
+	const float FinalScale = FMath::Max(0.1f, FireBurstScale * ScaleMultiplier);
+	if (UParticleSystemComponent* PSC = UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), FireBurstEffect, Pos, FRotator::ZeroRotator, FVector(FinalScale), true))
+	{
+		ActiveBurstEmitters.RemoveAll([](const TWeakObjectPtr<UParticleSystemComponent>& Item) { return !Item.IsValid(); });
+		ActiveBurstEmitters.Add(PSC);
+		const float Lifetime = FMath::Max(0.1f, FireBurstLifetime);
+		TWeakObjectPtr<UParticleSystemComponent> WeakPSC(PSC);
+		FTimerHandle StopHandle;
+		GetWorld()->GetTimerManager().SetTimer(StopHandle, [WeakPSC]()
+		{
+			if (UParticleSystemComponent* Comp = WeakPSC.Get())
+			{
+				Comp->DeactivateSystem();
+				Comp->DestroyComponent();
+			}
+		}, Lifetime, false);
+	}
+}
+
 void AInfernalLord::ClearHazards()
 {
 	if (StunLeft > 0) SetStunned(false);
@@ -99,6 +225,7 @@ void AInfernalLord::ClearHazards()
 	Walls.Reset();
 	Meteors.Reset();
 	for (UStaticMeshComponent* M : Markers) if (IsValid(M)) M->SetVisibility(false);
+	ClearFireEmitters();
 	SetActorEnableCollision(true);
 	Health->IncomingDamageScale = 1;
 	Move = EMove::Idle;
@@ -211,11 +338,17 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 	case EMove::Track:
 		Aim();
 		PlayClip(Roar);
+		SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 0.9f);
+		break;
+	case EMove::Locked:
+		SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 1.15f);
 		break;
 	case EMove::Charge:
 		bHit = false;
 		SetActorEnableCollision(false);
 		PlayClip(MoveAnimation, true);
+		SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 1.35f);
+		SpawnFireBurst(GetActorLocation() + FVector(0.f, 0.f, 20.f), 1.0f);
 		break;
 	case EMove::Dance:
 		bCombo = true;
@@ -229,8 +362,11 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 			SetActorRotation((StartPoint-EndPoint).Rotation());
 		}
 		PlayClip(Leap);
+		SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale);
+		SpawnFireBurst(StartPoint + FVector(0.f, 0.f, 15.f), 1.1f);
 		break;
 	case EMove::Falling:
+		SetBossFireAuraActive(false);
 		Meteors.Reset();
 		for (int32 I=0; I<MeteorCount; ++I)
 		{
@@ -246,12 +382,13 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 	case EMove::Exposed:
 		Health->IncomingDamageScale = ExposedMultiplier;
 		PlayClip(HoverAnimation);
+		SetBossFireAuraActive(false);
 		break;
-	case EMove::Rest: PlayClip(IdleAnimation, true); break;
-	case EMove::Wall: Aim(); PlayClip(ChannelAnimation); break;
-	case EMove::Chaos: Summon(); PlayClip(ChannelAnimation, true); break;
-	case EMove::Rain: case EMove::Rage: case EMove::Eruption: PlayClip(ChannelAnimation); break;
-	default: break;
+	case EMove::Rest: PlayClip(IdleAnimation, true); SetBossFireAuraActive(false); break;
+	case EMove::Wall: Aim(); PlayClip(ChannelAnimation); SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 1.1f); break;
+	case EMove::Chaos: Summon(); PlayClip(ChannelAnimation, true); SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 1.2f); break;
+	case EMove::Rain: case EMove::Rage: case EMove::Eruption: PlayClip(ChannelAnimation); SetBossFireAuraActive(true, BossFireAuraEffect, BossFireAuraScale * 1.25f); break;
+	default: SetBossFireAuraActive(false); break;
 	}
 }
 
@@ -280,8 +417,16 @@ void AInfernalLord::Advance()
 		break;
 	case EMove::Rain: Enter(EMove::Falling, FallDelay); break;
 	case EMove::Falling:
-		for (auto P : Meteors)
+		for (int32 I = 0; I < Meteors.Num(); ++I)
+		{
+			const FVector& P = Meteors[I];
 			if (FVector::Dist2D(P, Victim->GetActorLocation()) <= MeteorRadius) Hit(MeteorDamage);
+			// Spawn fiery explosion bursts on impact (cap burst count to keep Forward Shading fast).
+			if (I < 8 || (I % 2 == 0))
+			{
+				SpawnFireBurst(P + FVector(0.f, 0.f, 20.f), 0.9f);
+			}
+		}
 		Meteors.Reset();
 		if (bCombo) Enter(EMove::Wall, WallCast * ComboFactor / SpeedFactor);
 		else RestBefore(EMove::Rage);
@@ -351,7 +496,10 @@ void AInfernalLord::Summon()
 		Imp->Health->MaxHealth = ImpHealth;
 		Imp->Health->ResetHealth();
 		Imp->Health->OnHealthComponentDepleted.AddDynamic(this, &AInfernalLord::ImpDied);
-		Imp->BossMesh->SetRelativeScale3D(MeshRelativeScale*.56);
+		Imp->MeshRelativeScale = MeshRelativeScale * ImpMeshScaleMultiplier;
+		Imp->BossMesh->SetRelativeScale3D(Imp->MeshRelativeScale);
+		Imp->SetBossFireAuraActive(true, ImpAuraEffect, ImpAuraScale);
+		SpawnFireBurst(P + FVector(0.f, 0.f, 25.f), 0.85f);
 		Imp->Move = EMove::Chaos;
 		Imp->Duration = Duration;
 		Imp->PlayClip(ChannelAnimation, true);
@@ -362,6 +510,8 @@ void AInfernalLord::ImpDied(UHealthComponent* Dead)
 {
 	auto* Fallen = CastChecked<AInfernalLord>(Dead->GetOwner());
 	Fallen->SetActorEnableCollision(false);
+	Fallen->SetBossFireAuraActive(false);
+	SpawnFireBurst(Fallen->GetActorLocation() + FVector(0.f, 0.f, 25.f), 0.95f);
 	Fallen->Move = EMove::Idle;
 	Fallen->PlayClip(DeathAnimation);
 	AInfernalLord* Survivor = nullptr;
@@ -455,6 +605,22 @@ void AInfernalLord::UpdateWalls(float Delta)
 			Marker(TEXT("Cube"),P,FVector(60,Span-Gap,160),Wall.Forward.Rotation(),FLinearColor(5,.14,.01));
 			P.Z += 10*FMath::Sin(Age*23)+10;
 			Marker(TEXT("Cube"),P,FVector(65,Span-Gap,35),Wall.Forward.Rotation(),FLinearColor(5,1,.01));
+
+			// Place roaring fire emitters along the visible arena portion of each flame wall segment.
+			const int32 FireCount = FMath::Clamp(FlameWallEmittersPerSide, 1, 8);
+			const float VisibleSideSpan = FMath::Min(Span - Gap, 1200.f);
+			for (int32 FIdx = 0; FIdx < FireCount; ++FIdx)
+			{
+				const float Alpha = (FIdx + 0.5f) / static_cast<float>(FireCount);
+				const float SideDist = Gap + Alpha * VisibleSideSpan;
+				FVector FirePos = Wall.Origin + Wall.Forward * Wall.Distance + Side * (175.f + Sign * SideDist);
+				FirePos.Z = GetGroundZ() + 10.f;
+				if (FirePos.X >= ArenaBoundsMin.X - 100.f && FirePos.X <= ArenaBoundsMax.X + 100.f &&
+					FirePos.Y >= ArenaBoundsMin.Y - 100.f && FirePos.Y <= ArenaBoundsMax.Y + 100.f)
+				{
+					PlaceFireEmitter(FlameWallEffect, FirePos, FlameWallEffectScale);
+				}
+			}
 		}
 		if (Wall.Distance > Span) Walls.RemoveAtSwap(I);
 	}
@@ -469,6 +635,7 @@ void AInfernalLord::Tick(float Delta)
 	if (StunLeft > 0 && (StunLeft -= Delta) <= 0) SetStunned(false);
 	const float T = GetCurrentCastProgress();
 	Used = 0;
+	UsedFireEmitters = 0;
 	UpdateWalls(Delta);
 	if (Move == EMove::Track) Aim();
 	if (Move == EMove::Locked || Move == EMove::Track)
@@ -488,6 +655,7 @@ void AInfernalLord::Tick(float Delta)
 			FVector::Dist2D(Old,P), LaneRadius, Victim->GetActorLocation()))
 		{
 			bHit = true;
+			SpawnFireBurst(Victim->GetActorLocation() + FVector(0.f, 0.f, 35.f), 1.15f);
 			if (Hit(ChargeDamage)) SetStunned(true);
 		}
 	}
@@ -496,7 +664,16 @@ void AInfernalLord::Tick(float Delta)
 		Marker(TEXT("Cylinder"),P,FVector(MeteorRadius*2,MeteorRadius*2,5),FRotator::ZeroRotator,FLinearColor(2,T*.45,.01));
 		P.Z += 45 + 950*(1-T*T);
 		Marker(TEXT("Sphere"),P,FVector(87),FRotator::ZeroRotator,FLinearColor(5,.23,.01));
+		PlaceFireEmitter(MeteorTrailEffect, P + FVector(0.f, 0.f, 20.f), MeteorTrailScale);
 	}
 	for (int32 I=Used; I<Markers.Num(); ++I) Markers[I]->SetVisibility(false);
+	for (int32 I=UsedFireEmitters; I<FireEmitters.Num(); ++I)
+	{
+		if (IsValid(FireEmitters[I]))
+		{
+			FireEmitters[I]->DeactivateSystem();
+			FireEmitters[I]->SetVisibility(false);
+		}
+	}
 	if (Age >= Duration) Advance();
 }

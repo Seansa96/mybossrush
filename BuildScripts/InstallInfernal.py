@@ -43,5 +43,24 @@ if not assets.does_asset_exist(folder + '/BP_InfernalLord'):
     factory.set_editor_property('parent_class', u.InfernalLord)
     bp = tools.create_asset('BP_InfernalLord', folder, u.Blueprint, factory)
     assets.save_loaded_asset(bp)
-assert assets.load_blueprint_class(folder + '/BP_InfernalLord')
+bp_cls = assets.load_blueprint_class(folder + '/BP_InfernalLord')
+assert bp_cls
+cdo = u.get_default_object(bp_cls)
+sk = assets.load_asset(folder + '/infernal_demon_lord')
+changed = False
+if sk and not cdo.get_editor_property('boss_skeletal_mesh'):
+    cdo.set_editor_property('boss_skeletal_mesh', sk)
+    mesh_comp = cdo.get_editor_property('boss_mesh')
+    if mesh_comp:
+        mesh_comp.set_skeletal_mesh(sk)
+    changed = True
+scale = cdo.get_editor_property('mesh_relative_scale')
+if scale.x <= 2.0 and scale.y <= 2.0 and scale.z <= 2.0:
+    cdo.set_editor_property('mesh_relative_scale', u.Vector(95.0, 95.0, 95.0))
+    mesh_comp = cdo.get_editor_property('boss_mesh')
+    if mesh_comp:
+        mesh_comp.set_relative_scale3d(u.Vector(95.0, 95.0, 95.0))
+    changed = True
+if changed:
+    assets.save_asset(folder + '/BP_InfernalLord', only_if_is_dirty=False)
 u.log('INFERNAL_INSTALLED')

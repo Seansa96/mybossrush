@@ -31,6 +31,8 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	HP->ResetHealth();
 	Boss->ResetEncounter(Player);
 	TestTrue(TEXT("Imported clips"), Boss->IdleAnimation && Boss->Roar && Boss->ChannelAnimation && Boss->DeathAnimation);
+	TestTrue(TEXT("Infernal boss mesh scaled to towering height (>= 200 cm)"), Boss->BossMesh && Boss->BossMesh->Bounds.BoxExtent.Z * 2.f >= 200.f);
+	TestTrue(TEXT("Infernal fire VFX defaults loaded"), Boss->BossFireAuraEffect && Boss->MeteorTrailEffect && Boss->FireBurstEffect && Boss->FlameWallEffect && Boss->ImpAuraEffect);
 	Boss->SetEncounterActive(true);
 	TestTrue(TEXT("Infernal pull"), Boss->VoiceComponent->GetLastPlayedCue() == FName(TEXT("Pull")));
 	for (const TCHAR* Cue : {TEXT("Pull"), TEXT("InfernalCharge"), TEXT("ChargeRelease"),
@@ -72,6 +74,7 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	TestEqual(TEXT("Three imps"), Boss->Imps.Num(), 3);
 	if (Boss->Imps.Num() == 3)
 	{
+		TestTrue(TEXT("Chaos Imps visibly scaled (>= 80 cm)"), Boss->Imps[0]->BossMesh && Boss->Imps[0]->BossMesh->Bounds.BoxExtent.Z * 2.f >= 80.f);
 		for (auto Imp : Boss->Imps) Imp->Health->ApplyDamage(200);
 		TestEqual(TEXT("Last imp immune immediately"), Boss->Imps[2]->Health->CurrentHealth, 150.f);
 	}
