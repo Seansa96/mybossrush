@@ -1,9 +1,12 @@
-"""Import supplied Infernal recordings; preserve existing assets and voice tuning."""
+"""Import supplied/processed Infernal recordings; preserve existing voice tuning."""
 from pathlib import Path
 import os
 import unreal as u
 
-source = Path(os.environ.get('MYBOSSRUSH_INFERNAL_VOICE', str(Path.home() / 'Downloads/infernal_demon_lord_voicelines')))
+processed_default = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_intermediate_dir())) / 'ProcessedAudio/InfernalVoice'
+raw_default = Path.home() / 'Downloads/infernal_demon_lord_voicelines'
+source = Path(os.environ.get('MYBOSSRUSH_INFERNAL_VOICE', str(processed_default if processed_default.is_dir() else raw_default)))
+reimport_voice = os.environ.get('MYBOSSRUSH_INFERNAL_REIMPORT', '0') == '1'
 music_source = Path(os.environ.get('MYBOSSRUSH_INFERNAL_MUSIC', 'D:/GameAssetLibrary/Licensed/Music/MyBossRushSelection/Wav/InfernalBoss.wav'))
 assets = u.EditorAssetLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -18,14 +21,15 @@ pools = [
 aliases = {'idl_pull_2': 'idl_pull2', 'idl_successfulinterrupt_1': 'idL-successfulinterrupt_1',
            'idl_eruption_1': 'idl_eruption', 'idl_death_1': 'idl_death'}
 
-def sound(path, file, looping=False):
-    if not assets.does_asset_exist(path):
+def sound(path, file, looping=False, replace=False):
+    if replace or not assets.does_asset_exist(path):
         if not file.is_file():
             raise RuntimeError('Missing supplied audio: ' + str(file))
         task = u.AssetImportTask()
         task.filename = str(file)
         task.destination_path, task.destination_name = path.rsplit('/', 1)
         task.automated = task.save = True
+        task.replace_existing = replace
         tools.import_asset_tasks([task])
         task.get_objects()
         obj = assets.load_asset(path)
@@ -48,7 +52,10 @@ for cue, prefix, count in pools:
     lines = []
     for i in range(1, count + 1):
         name = prefix + '_' + str(i)
-        lines.append(sound(folder + '/' + name, source / (aliases.get(name, name) + '.wav')))
+        candidate = source / (name + '.wav')
+        if not candidate.is_file():
+            candidate = source / (aliases.get(name, name) + '.wav')
+        lines.append(sound(folder + '/' + name, candidate, False, reimport_voice))
     key = u.Name(cue)
     current = cues.get(key)
     if current and any(current.get_editor_property('lines')):
