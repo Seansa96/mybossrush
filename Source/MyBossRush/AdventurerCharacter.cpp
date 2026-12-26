@@ -296,6 +296,13 @@ void AAdventurerCharacter::BeginPlay()
 		{
 			AbilityComponent->AddKnownAbility(AdventurerFlourishDefinition);
 		}
+		for (UAbilityDefinition* Candidate : AbilityComponent->AllClassAbilities)
+		{
+			if (Candidate && Candidate->bIsStartingAbility)
+			{
+				AbilityComponent->AddKnownAbility(Candidate);
+			}
+		}
 	}
 
 	if (CombatStatsComponent)

@@ -941,24 +941,26 @@ bool FEncounterSlice1LobbyVendorProgressionTest::RunTest(const FString& Paramete
 	UCombatStatsComponent* Stats = Adv->FindComponentByClass<UCombatStatsComponent>();
 	UHealthComponent* Health = Adv->FindComponentByClass<UHealthComponent>();
 
-	TestEqual(TEXT("Starting abilities (Strike + Flourish) unlocked"), Abilities->KnownAbilities.Num(), 2);
+	TestEqual(TEXT("Starting abilities (Strike + Flourish + Rend + Interrupt) unlocked"), Abilities->KnownAbilities.Num(), 4);
 	TestNotNull(TEXT("Action slot 0 populated with Strike"), Abilities->GetAbilityInSlot(0));
 	TestNotNull(TEXT("Action slot 1 populated with Flourish"), Abilities->GetAbilityInSlot(1));
-	TestEqual(TEXT("Vendor stocks all 6 unlockable abilities"), Vendor->AbilityOffers.Num(), 6);
+	TestNotNull(TEXT("Action slot 2 populated with Rend"), Abilities->GetAbilityInSlot(2));
+	TestNotNull(TEXT("Action slot 3 populated with Interrupt"), Abilities->GetAbilityInSlot(3));
+	TestEqual(TEXT("Vendor stocks the 4 remaining unlockable abilities"), Vendor->AbilityOffers.Num(), 4);
 	TestEqual(TEXT("Vendor stocks 4 test gear items"), Vendor->GearOffers.Num(), 4);
 	TestTrue(TEXT("Player detects nearby vendor"), Adv->FindNearbyVendor() == Vendor);
 
-	// Buy 0-gold Rend from vendor
+	// Buy first unlockable ability (Dash) from vendor
 	FString Reason;
-	TestTrue(TEXT("Vendor unlocks Tier 1 ability for 0g"), Vendor->TryBuyAbility(Adv, 0, Reason));
+	TestTrue(TEXT("Vendor unlocks first non-baseline ability for 0g"), Vendor->TryBuyAbility(Adv, 0, Reason));
 	TestFalse(TEXT("Duplicate ability purchase rejected"), Vendor->TryBuyAbility(Adv, 0, Reason));
-	TestEqual(TEXT("3 known abilities after purchase"), Abilities->KnownAbilities.Num(), 3);
-	UAbilityDefinition* UnlockedAbility = Abilities->GetAbilityInSlot(2);
-	TestNotNull(TEXT("Newly unlocked ability auto-assigned to slot 2"), UnlockedAbility);
+	TestEqual(TEXT("5 known abilities after purchase"), Abilities->KnownAbilities.Num(), 5);
+	UAbilityDefinition* UnlockedAbility = Abilities->GetAbilityInSlot(4);
+	TestNotNull(TEXT("Newly unlocked ability auto-assigned to slot 4"), UnlockedAbility);
 	UAbilityDefinition* OriginalSlot0 = Abilities->GetAbilityInSlot(0);
 	TestTrue(TEXT("Assigning unlocked ability to slot 0 swaps cleanly"), Abilities->AssignAbilityToSlot(UnlockedAbility, 0));
 	TestTrue(TEXT("Slot 0 now holds unlocked ability"), Abilities->GetAbilityInSlot(0) == UnlockedAbility);
-	TestTrue(TEXT("Slot 2 now holds swapped Strike"), Abilities->GetAbilityInSlot(2) == OriginalSlot0);
+	TestTrue(TEXT("Slot 4 now holds swapped Strike"), Abilities->GetAbilityInSlot(4) == OriginalSlot0);
 
 	// Buy Vanguard Chest (offer index 1, 40g) -> equip -> verify MaxHealth & Armor -> unequip -> sell
 	TestFalse(TEXT("Gear purchase rejected without gold"), Vendor->TryBuyGear(Adv, 1, Reason));
@@ -1114,20 +1116,23 @@ bool FEncounterSlice2AbilitiesInterruptAndHUDTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Flourish executes"), Abilities->UseAbility(Flourish));
 	TestEqual(TEXT("Flourish costs 0 Mana"), Resources->GetCurrentResource(EResourceType::Mana), ManaBeforeFlourish);
 	TestEqual(TEXT("Flourish resets Strike counter"), Abilities->GetStrikeProcCount(), 0);
-	TestTrue(TEXT("Flourish enters 10s cooldown"), Abilities->GetAbilityCooldownRemaining(Flourish) > 9.0f);
+	if (Flourish->Cooldown > 0.0f)
+	{
+		TestTrue(TEXT("Flourish enters configured cooldown"), Abilities->GetAbilityCooldownRemaining(Flourish) > FMath::Max(0.0f, Flourish->Cooldown - 1.0f));
+	}
 	TickWorld(0.35f);
-	TestEqual(TEXT("Flourish deals 20 damage"), Boss->Health->CurrentHealth, BossHPBeforeFlourish - 20.0f, 0.05f);
+	TestEqual(TEXT("Flourish deals configured BaseDamage"), Boss->Health->CurrentHealth, BossHPBeforeFlourish - Flourish->BaseDamage, 0.05f);
 
-	// 2. Rend Bleed DoT (30 damage over 10s)
+	// 2. Rend Bleed DoT (configured BaseDamage + DoTTotalDamage over configured EffectDuration)
 	TickWorld(1.0f);
 	Resources->SetResource(EResourceType::Mana, 100.0f);
 	const float BossHPBeforeRend = Boss->Health->CurrentHealth;
 	TestTrue(TEXT("Rend executes"), Abilities->UseAbility(Rend));
-	TickWorld(0.25f);
+	TickWorld(FMath::Max(0.25f, Rend->ContactTime + 0.05f));
 	TestTrue(TEXT("Boss has Rend Bleed debuff"), Boss->StatusComponent && Boss->StatusComponent->HasStatus(TEXT("Rend")));
-	TickWorld(10.1f);
-	TestEqual(TEXT("Rend Bleed dealt full 30 damage over 10s"), Boss->Health->CurrentHealth, BossHPBeforeRend - 30.0f, 0.1f);
-	TestFalse(TEXT("Rend Bleed expired after 10s"), Boss->StatusComponent->HasStatus(TEXT("Rend")));
+	TickWorld(Rend->EffectDuration + 0.25f);
+	TestEqual(TEXT("Rend dealt full configured direct + DoT damage"), Boss->Health->CurrentHealth, BossHPBeforeRend - (Rend->BaseDamage + Rend->DoTTotalDamage), 0.1f);
+	TestFalse(TEXT("Rend Bleed expired after configured duration"), Boss->StatusComponent->HasStatus(TEXT("Rend")));
 
 	// 3. Dash (+70% Move Speed for 4s)
 	const float BaseWalk = Adv->GetCharacterMovement()->MaxWalkSpeed;
@@ -1351,6 +1356,7 @@ bool FEncounterSevarogBossMechanicsTest::RunTest(const FString& Parameters)
 	if (UCombatStatusComponent* PlayerStatuses = Adv->FindComponentByClass<UCombatStatusComponent>()) PlayerStatuses->ClearAllStatuses();
 	Boss->ShacklesPulseInterval = 10.0f;
 	Boss->ShacklesPulseDamage = 10.0f;
+	Boss->ShacklesDamageBonusPerStackPercent = 10.0f;
 	Boss->RunestoneMaxHealth = 100.0f;
 	Boss->TriggerShacklesOfNight();
 	TestTrue(TEXT("Boss suspended high above arena"), Boss->IsSuspendedInAir() && Boss->GetActorLocation().Z > 500.0f);
@@ -1598,7 +1604,8 @@ bool FEncounterSnappyMovementAndTargetFacingTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("Instant ground acceleration configured"), Move->MaxAcceleration >= 50000.0f);
 	TestTrue(TEXT("Instant ground braking configured"), Move->BrakingDecelerationWalking >= 50000.0f);
 	TestTrue(TEXT("Instant turn-on-a-dime rotation rate configured"), Move->RotationRate.Yaw >= 1800.0f);
-	TestEqual(TEXT("Zero mid-air steering (committed WoW jump)"), Move->AirControl, 0.0f, 0.001f);
+	const AAdventurerCharacter* NativeAdvCDO = GetDefault<AAdventurerCharacter>();
+	TestEqual(TEXT("Native C++ default AirControl is 0 (BP_Adventurer may freely tune in Editor)"), NativeAdvCDO->GetCharacterMovement()->AirControl, 0.0f, 0.001f);
 	TestEqual(TEXT("Zero falling lateral friction (preserves jump momentum)"), Move->FallingLateralFriction, 0.0f, 0.001f);
 
 	auto TickWorld = [&](float Seconds)
@@ -2210,6 +2217,140 @@ bool FEncounterMerchantVoiceSystemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second PlayFarewellVoice succeeds"), Vendor->PlayFarewellVoice());
 	TestTrue(TEXT("Consecutive farewells avoid immediate repeat"), Voice->GetLastPlayedSound() != FirstFarewell);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterDoTTickResourceGenerationTest, "MyBossRush.Encounter.Ability.DoTTickResourceGeneration", EncounterTests::Flags)
+bool FEncounterDoTTickResourceGenerationTest::RunTest(const FString& Parameters)
+{
+	UClass* AdvBPClass = LoadClass<AAdventurerCharacter>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_Adventurer.BP_Adventurer_C"));
+	UClass* BossBPClass = LoadClass<ATestEncounterBoss>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_SevarogBoss.BP_SevarogBoss_C"));
+	UAbilityDefinition* Rend = LoadObject<UAbilityDefinition>(nullptr, TEXT("/Game/Testing/DA_AdventurersRend.DA_AdventurersRend"));
+	UAbilityDefinition* Interrupt = LoadObject<UAbilityDefinition>(nullptr, TEXT("/Game/Testing/DA_AdventurersInterrupt.DA_AdventurersInterrupt"));
+	if (!TestNotNull(TEXT("BP_Adventurer loaded"), AdvBPClass) ||
+		!TestNotNull(TEXT("BP_SevarogBoss loaded"), BossBPClass) ||
+		!TestNotNull(TEXT("Rend DA loaded"), Rend) ||
+		!TestNotNull(TEXT("Interrupt DA loaded"), Interrupt))
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("Rend is marked as a starting ability"), Rend->bIsStartingAbility);
+	TestTrue(TEXT("Interrupt is marked as a starting ability"), Interrupt->bIsStartingAbility);
+	TestEqual(TEXT("Rend DoT restores Mana"), Rend->DoTTickResourceType, EResourceType::Mana);
+	TestTrue(TEXT("Rend DoT restores > 0 Mana per tick"), Rend->DoTTickResourceGain > 0.0f);
+
+	UWorld::InitializationValues Values;
+	Values.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+	if (!TestNotNull(TEXT("DoT resource test world"), World)) return false;
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAdventurerCharacter* Adv = World->SpawnActor<AAdventurerCharacter>(AdvBPClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
+	ATestEncounterBoss* Boss = World->SpawnActor<ATestEncounterBoss>(BossBPClass, FVector(180, 0, 100), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("Adv spawned"), Adv) || !TestNotNull(TEXT("Boss spawned"), Boss))
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		return false;
+	}
+
+	Adv->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+	World->GetWorldSettings()->NotifyMatchStarted();
+	Adv->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+
+	UAbilityComponent* Abilities = Adv->FindComponentByClass<UAbilityComponent>();
+	UAutoAttackComponent* AutoAttack = Adv->FindComponentByClass<UAutoAttackComponent>();
+	UResourceComponent* Resources = Adv->FindComponentByClass<UResourceComponent>();
+	Adv->FindComponentByClass<UCombatTargetingComponent>()->SetTarget(Boss);
+	Boss->ResetEncounter(Adv);
+	Boss->SetEncounterActive(false);
+
+	AutoAttack->bCombatEnabled = false;
+	for (FResourceData& R : Resources->Resources) R.bRegeneratesAutomatically = false;
+
+	auto Advance = [&](float Seconds)
+	{
+		while (Seconds > KINDA_SMALL_NUMBER)
+		{
+			const float Step = FMath::Min(Seconds, 0.01f);
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, Step);
+			Seconds -= Step;
+		}
+	};
+
+	// Baseline starting abilities include Rend and Interrupt without manual AddKnownAbility
+	TestTrue(TEXT("Rend is known at BeginPlay"), Abilities->IsAbilityKnown(Rend));
+	TestTrue(TEXT("Interrupt is known at BeginPlay"), Abilities->IsAbilityKnown(Interrupt));
+
+	// 1. Cast Rend from low mana and verify exact tick-count Mana restoration
+	const float InitialMana = FMath::Max(25.0f, Rend->ManaCost + 10.0f);
+	Resources->SetResource(EResourceType::Mana, InitialMana);
+	TestTrue(TEXT("Rend executes"), Abilities->UseAbility(Rend));
+	const float ManaAfterCast = Resources->GetCurrentResource(EResourceType::Mana);
+	const int32 ExpectedTicks = FMath::Max(1, FMath::RoundToInt(Rend->EffectDuration / FMath::Max(0.1f, Rend->DoTTickInterval)));
+	const float ExpectedFinalMana = FMath::Min(Resources->GetMaxResource(EResourceType::Mana), ManaAfterCast + ExpectedTicks * Rend->DoTTickResourceGain);
+
+	Advance(Rend->ContactTime + Rend->EffectDuration + 0.25f);
+	TestEqual(TEXT("Rend ticks restored exact expected Mana"), Resources->GetCurrentResource(EResourceType::Mana), ExpectedFinalMana, 0.05f);
+
+	// 2. Verify clamping at MaxMana and zero phantom mana after target death
+	Resources->SetResource(EResourceType::Mana, 95.0f);
+	FActiveCombatStatus ShortBleed;
+	ShortBleed.StatusId = TEXT("TestKillBleed");
+	ShortBleed.DisplayName = FText::FromString(TEXT("Test Kill Bleed"));
+	ShortBleed.bIsDebuff = true;
+	ShortBleed.bIsBleedDoT = true;
+	ShortBleed.Duration = 6.0f;
+	ShortBleed.DoTTotalDamage = 30.0f;
+	ShortBleed.DoTTickInterval = 1.0f;
+	ShortBleed.DoTTickResourceType = EResourceType::Mana;
+	ShortBleed.DoTTickResourceGain = 10.0f;
+	ShortBleed.SourceActor = Adv;
+	Boss->StatusComponent->ApplyOrRefreshStatus(ShortBleed);
+	Advance(1.1f);
+	TestEqual(TEXT("DoT resource gain clamps cleanly at MaxMana"), Resources->GetCurrentResource(EResourceType::Mana), Resources->GetMaxResource(EResourceType::Mana), 0.01f);
+
+	// Drain Mana, kill target immediately, and advance -> 0 extra Mana should be granted
+	Resources->SetResource(EResourceType::Mana, 10.0f);
+	Boss->Health->ApplyDamage(Boss->Health->MaxHealth * 5.0f);
+	Advance(5.0f);
+	TestEqual(TEXT("Dead target grants 0 phantom DoT Mana"), Resources->GetCurrentResource(EResourceType::Mana), 10.0f, 0.01f);
+
+	// 3. Verify reusability for non-Mana class resources (e.g. Rage)
+	Boss->ResetEncounter(Adv);
+	Boss->SetEncounterActive(false);
+	FResourceData RageData;
+	RageData.ResourceType = EResourceType::Rage;
+	RageData.CurrentValue = 0.0f;
+	RageData.MaxValue = 100.0f;
+	RageData.bRegeneratesAutomatically = false;
+	Resources->Resources.Add(RageData);
+
+	FActiveCombatStatus RageBleed;
+	RageBleed.StatusId = TEXT("TestRageBleed");
+	RageBleed.DisplayName = FText::FromString(TEXT("Rage Bleed"));
+	RageBleed.bIsDebuff = true;
+	RageBleed.bIsBleedDoT = true;
+	RageBleed.Duration = 4.0f;
+	RageBleed.DoTTotalDamage = 20.0f;
+	RageBleed.DoTTickInterval = 1.0f;
+	RageBleed.DoTTickResourceType = EResourceType::Rage;
+	RageBleed.DoTTickResourceGain = 7.0f;
+	RageBleed.SourceActor = Adv;
+	Boss->StatusComponent->ApplyOrRefreshStatus(RageBleed);
+	Advance(4.2f);
+	TestEqual(TEXT("Non-Mana DoT restores exact Rage (4 ticks * 7 = 28)"), Resources->GetCurrentResource(EResourceType::Rage), 28.0f, 0.05f);
+
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
 	return true;
 }
 

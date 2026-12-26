@@ -93,7 +93,7 @@ void UVendorMenuWidget::RefreshVendor()
 		}
 		for (int32 i = 0; i < Vendor->AbilityOffers.Num(); ++i)
 		{
-			const FVendorAbilityOffer& Offer = Vendor->AbilityOffers[i]; if (!Offer.Ability) continue;
+			const FVendorAbilityOffer& Offer = Vendor->AbilityOffers[i]; if (!Offer.Ability || Offer.Ability->bIsStartingAbility) continue;
 			const bool bKnown = Abilities && Abilities->IsAbilityKnown(Offer.Ability);
 			UMenuEntryWidget* Entry = Row(Offer.Ability->DisplayName, bKnown ? FText::FromString(TEXT("Unlocked")) : FText::FromString(FString::Printf(TEXT("%dg"), Offer.GoldCost)),
 				Offer.Ability->Icon, UMenuEntryWidget::AbilityTooltip(Offer.Ability), TEXT("BuyAbility"), i);

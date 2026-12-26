@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "ResourceComponent.h"
 #include "CombatStatusComponent.generated.h"
+
 
 class UCombatStatusComponent;
 class UHealthComponent;
@@ -99,7 +101,16 @@ struct FActiveCombatStatus
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status")
 	float NextAutoFlatDamageBonus = 0.0f;
 
-	// Bleed DoT parameters
+	// Bleed DoT Res Gen parameters
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status")
+	EResourceType DoTTickResourceType = EResourceType::Mana;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status", meta = (ClampMin = "0.0"))
+	float DoTTickResourceGain = 0.0f;
+
+	int32 DoTTicksRemaining = 0;
+
+	// Bleed DoT Params
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status")
 	float DoTTotalDamage = 0.0f;
 
@@ -112,6 +123,7 @@ struct FActiveCombatStatus
 	UPROPERTY()
 	TWeakObjectPtr<AActor> SourceActor;
 };
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FCombatStatusDoTTickSignature, UCombatStatusComponent*, TargetStatusComponent, FName, StatusId, AActor*, SourceActor, float, AppliedDamage);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatStatusesChangedSignature, UCombatStatusComponent*, StatusComponent);
 
@@ -125,6 +137,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Status")
 	FCombatStatusesChangedSignature OnStatusesChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Status")
+	FCombatStatusDoTTickSignature OnDoTTick;
 
 	UFUNCTION(BlueprintCallable, Category = "Combat|Status")
 	void ApplyOrRefreshStatus(const FActiveCombatStatus& Status);

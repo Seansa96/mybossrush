@@ -58,6 +58,9 @@ void UCombatStatusComponent::ApplyOrRefreshStatus(const FActiveCombatStatus& Sta
 	Entry.RemainingTime = Entry.Duration;
 	Entry.DoTTickAccumulator = 0.0f;
 	Entry.DoTDamageRemaining = Entry.bIsBleedDoT ? FMath::Max(0.0f, Entry.DoTTotalDamage) : 0.0f;
+	Entry.DoTTicksRemaining = Entry.bIsBleedDoT
+		? FMath::Max(1, FMath::RoundToInt(Entry.Duration / FMath::Max(0.1f, Entry.DoTTickInterval)))
+		: 0;
 
 	const int32 ExistingIdx = ActiveStatuses.IndexOfByPredicate([&Entry](const FActiveCombatStatus& Item)
 	{
@@ -343,7 +346,11 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	struct FPendingDoTTick
 	{
 		TWeakObjectPtr<AActor> SourceActor;
+		FName StatusId = NAME_None;
 		float FinalDamage = 0.0f;
+		EResourceType ResourceType = EResourceType::Mana;
+		float ResourceGain = 0.0f;
+		bool bTriggerTickEffects = false;
 	};
 	TArray<FPendingDoTTick> PendingDoTs;
 	const float DamageTakenMultiplier = GetDamageTakenMultiplier();
@@ -365,7 +372,8 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 				Status.DoTTickAccumulator -= Interval;
 				const float Chunk = FMath::Min(DamagePerTick, Status.DoTDamageRemaining);
 				Status.DoTDamageRemaining = FMath::Max(0.0f, Status.DoTDamageRemaining - Chunk);
-				PendingDoTs.Add({ Status.SourceActor, Chunk * DamageTakenMultiplier });
+				Status.DoTTicksRemaining = FMath::Max(0, Status.DoTTicksRemaining - 1);
+				PendingDoTs.Add({ Status.SourceActor, Status.StatusId, Chunk * DamageTakenMultiplier, Status.DoTTickResourceType, Status.DoTTickResourceGain, true });
 			}
 		}
 
@@ -376,7 +384,9 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			{
 				const float Remainder = Status.DoTDamageRemaining;
 				Status.DoTDamageRemaining = 0.0f;
-				PendingDoTs.Add({ Status.SourceActor, Remainder * DamageTakenMultiplier });
+				const bool bIsFinalScheduledTick = Status.DoTTicksRemaining > 0;
+				Status.DoTTicksRemaining = 0;
+				PendingDoTs.Add({ Status.SourceActor, Status.StatusId, Remainder * DamageTakenMultiplier, Status.DoTTickResourceType, Status.DoTTickResourceGain, bIsFinalScheduledTick });
 			}
 			ActiveStatuses.RemoveAt(i);
 			bAnyExpired = true;
@@ -403,18 +413,32 @@ void UCombatStatusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 				continue;
 			}
 			const float Applied = TargetHealth->ApplyDamageFrom(DoTTick.SourceActor.Get(), DoTTick.FinalDamage);
-			if (Applied > 0.0f && DoTTick.SourceActor.IsValid())
+			if (Applied > 0.0f)
 			{
-				if (const UCombatStatusComponent* SourceStatuses = DoTTick.SourceActor->FindComponentByClass<UCombatStatusComponent>())
+				if (DoTTick.SourceActor.IsValid())
 				{
-					const float Lifesteal = SourceStatuses->GetAttackLifestealFraction();
-					if (Lifesteal > 0.0f)
+					if (const UCombatStatusComponent* SourceStatuses = DoTTick.SourceActor->FindComponentByClass<UCombatStatusComponent>())
 					{
-						if (UHealthComponent* SourceHealth = DoTTick.SourceActor->FindComponentByClass<UHealthComponent>())
+						const float Lifesteal = SourceStatuses->GetAttackLifestealFraction();
+						if (Lifesteal > 0.0f)
 						{
-							SourceHealth->ApplyHealing(Applied * Lifesteal);
+							if (UHealthComponent* SourceHealth = DoTTick.SourceActor->FindComponentByClass<UHealthComponent>())
+							{
+								SourceHealth->ApplyHealing(Applied * Lifesteal);
+							}
 						}
 					}
+					if (DoTTick.bTriggerTickEffects && DoTTick.ResourceGain > 0.0f)
+					{
+						if (UResourceComponent* SourceResources = DoTTick.SourceActor->FindComponentByClass<UResourceComponent>())
+						{
+							SourceResources->AddResource(DoTTick.ResourceType, DoTTick.ResourceGain);
+						}
+					}
+				}
+				if (DoTTick.bTriggerTickEffects)
+				{
+					OnDoTTick.Broadcast(this, DoTTick.StatusId, DoTTick.SourceActor.Get(), Applied);
 				}
 			}
 		}

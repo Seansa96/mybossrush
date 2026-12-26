@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "ResourceComponent.h"
 #include "AbilityDefinition.generated.h"
 
 class UAnimMontage;
@@ -79,6 +80,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect")
 	EAbilityEffectType EffectType = EAbilityEffectType::DirectDamage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|DoT")
+	EResourceType DoTTickResourceType = EResourceType::Mana; 
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|DoT", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "50.0"))
+	float DoTTickResourceGain = 0.0f; 
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect")
 	FName StatusId = NAME_None;

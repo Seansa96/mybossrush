@@ -507,6 +507,8 @@ void UAbilityComponent::ApplyBleedDoTEffect(AActor* Target, const UAbilityDefini
 	Bleed.Duration = FMath::Max(0.5f, AbilityDefinition->EffectDuration);
 	Bleed.DoTTotalDamage = FMath::Max(0.0f, AbilityDefinition->DoTTotalDamage * AbilityDamageMultiplier);
 	Bleed.DoTTickInterval = FMath::Max(0.1f, AbilityDefinition->DoTTickInterval);
+	Bleed.DoTTickResourceType = AbilityDefinition->DoTTickResourceType;
+	Bleed.DoTTickResourceGain = FMath::Max(0.0f, AbilityDefinition->DoTTickResourceGain);
 	Bleed.BadgeColor = AbilityDefinition->StatusBadgeColor;
 	Bleed.SourceActor = GetOwner();
 	TargetStatuses->ApplyOrRefreshStatus(Bleed);
