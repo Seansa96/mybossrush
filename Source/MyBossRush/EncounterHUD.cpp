@@ -12,6 +12,7 @@
 #include "ResourceComponent.h"
 #include "AbilityDefinition.h"
 #include "AbilityComponent.h"
+#include "ArcaneExergyComponent.h"
 #include "CombatTargetingComponent.h"
 #include "DodgeComponent.h"
 #include "ShacklesRunestoneActor.h"
@@ -455,6 +456,68 @@ void AEncounterHUD::DrawHUD()
 					: FString::Printf(TEXT("Runestone %.0f/%.0f"), Stone->Health->CurrentHealth, Stone->Health->MaxHealth);
 				DrawText(Label, FLinearColor(1.0f, 1.0f, 1.0f, Alpha), X + 5.0f, Y + 2.0f, GEngine->GetSmallFont());
 			}
+		}
+	}
+
+	// Player Cast/Channel Bar + Arcane Exergy / Spellsteal HUD overlays (drawn crisply above the bottom action bar)
+	if (const UAbilityComponent* PlayerAbilities = Player->FindComponentByClass<UAbilityComponent>())
+	{
+		const float BarW = 300.0f;
+		const float BarX = (Canvas->ClipX - BarW) * 0.5f;
+		float OverlayY = Canvas->ClipY - 210.0f;
+
+		if (PlayerAbilities->IsCastingOrChanneling())
+		{
+			const bool bChannel = PlayerAbilities->IsChanneling();
+			const float Fill = PlayerAbilities->GetActiveCastProgress();
+			const FLinearColor BarCol = bChannel ? FLinearColor(0.18f, 0.78f, 0.98f, 0.95f) : FLinearColor(0.58f, 0.24f, 0.96f, 0.95f);
+			DrawRect(FLinearColor(0.03f, 0.02f, 0.06f, 0.90f), BarX - 2.0f, OverlayY - 2.0f, BarW + 4.0f, 26.0f);
+			DrawRect(BarCol, BarX, OverlayY, BarW * Fill, 22.0f);
+			const FString CastLabel = FString::Printf(TEXT("%s  %.1fs"), *PlayerAbilities->GetActiveCastDisplayName().ToString(), PlayerAbilities->GetActiveCastRemainingSeconds());
+			DrawText(CastLabel, FLinearColor::White, BarX + 8.0f, OverlayY + 3.0f, GEngine->GetSmallFont());
+			OverlayY -= 30.0f;
+		}
+
+		if (const UArcaneExergyComponent* Exergy = Player->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			FLinearColor BgCol(0.06f, 0.05f, 0.14f, 0.88f);
+			FLinearColor FillCol(0.45f, 0.28f, 0.95f, 0.92f);
+			FString Label;
+			float FillFrac = FMath::Clamp(static_cast<float>(Exergy->GetExergyStacks()) / 10.0f, 0.0f, 1.0f);
+			if (Exergy->IsInverted())
+			{
+				FillCol = FLinearColor(0.15f, 0.88f, 0.96f, 0.95f);
+				FillFrac = Exergy->GetInvertedRemaining() / FMath::Max(0.1f, Exergy->EvocationInvertedDuration);
+				Label = FString::Printf(TEXT("EVOCATION INVERTED  %d Stacks (2x Dmg)  %.1fs"), Exergy->GetExergyStacks(), Exergy->GetInvertedRemaining());
+			}
+			else if (Exergy->IsInRecovery())
+			{
+				FillCol = FLinearColor(0.18f, 0.62f, 0.98f, 0.92f);
+				FillFrac = Exergy->GetRecoveryRemaining() / FMath::Max(0.1f, Exergy->RecoveryDuration);
+				Label = FString::Printf(TEXT("EXERGY RECOVERY (+%.0f%% Mana)  %.1fs"), (Exergy->RecoveryManaRegenMultiplier - 1.0f) * 100.0f, Exergy->GetRecoveryRemaining());
+			}
+			else
+			{
+				Label = FString::Printf(TEXT("ARCANE EXERGY: %d   (+%.0f%% Dmg | +%.0f%% Cost)%s"),
+					Exergy->GetExergyStacks(),
+					(Exergy->GetDamageMultiplier() - 1.0f) * 100.0f,
+					(Exergy->GetManaCostMultiplier() - 1.0f) * 100.0f,
+					Exergy->CanUseEvocation() ? TEXT("  [Evocation Ready]") : TEXT(""));
+			}
+			DrawRect(BgCol, BarX - 2.0f, OverlayY - 2.0f, BarW + 4.0f, 24.0f);
+			DrawRect(FillCol, BarX, OverlayY, BarW * FillFrac, 20.0f);
+			DrawText(Label, FLinearColor::White, BarX + 6.0f, OverlayY + 2.0f, GEngine->GetSmallFont());
+			OverlayY -= 26.0f;
+		}
+
+		if (PlayerAbilities->HasActiveStolenAbility())
+		{
+			const UAbilityDefinition* Stolen = PlayerAbilities->GetActiveStolenAbility();
+			const FString StolenLabel = FString::Printf(TEXT("SPELLSTEAL READY: %s  (%.1fs)"),
+				Stolen ? *Stolen->DisplayName.ToString() : TEXT("Stolen Spell"),
+				PlayerAbilities->GetStolenAbilityRemainingSeconds());
+			DrawRect(FLinearColor(0.22f, 0.04f, 0.34f, 0.92f), BarX - 2.0f, OverlayY - 2.0f, BarW + 4.0f, 22.0f);
+			DrawText(StolenLabel, FLinearColor(1.0f, 0.85f, 0.35f, 1.0f), BarX + 8.0f, OverlayY + 2.0f, GEngine->GetSmallFont());
 		}
 	}
 

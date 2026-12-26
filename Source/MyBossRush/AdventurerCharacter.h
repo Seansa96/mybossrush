@@ -103,8 +103,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Facing", meta = (ClampMin = "100.0", UIMin = "300.0", UIMax = "5000.0"))
 	float TargetFacingMaxRange = 2500.0f;
 
+	/** When false (e.g. pure spellcaster classes like Mage), auto-attacks remain disabled during combat. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	bool bUseAutoAttack = true;
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void InitializeClassLoadout();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UAutoAttackComponent> AutoAttackComponent;

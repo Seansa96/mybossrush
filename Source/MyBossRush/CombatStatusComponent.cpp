@@ -245,6 +245,19 @@ float UCombatStatusComponent::GetAttackLifestealFraction() const
 	return FMath::Clamp(LifestealPercent * 0.01f, 0.0f, 2.0f);
 }
 
+float UCombatStatusComponent::GetHasteBonusPercent() const
+{
+	float BonusPercent = 0.0f;
+	for (const FActiveCombatStatus& Item : ActiveStatuses)
+	{
+		if (Item.RemainingTime > 0.0f)
+		{
+			BonusPercent += Item.HasteBonusPercent;
+		}
+	}
+	return BonusPercent;
+}
+
 void UCombatStatusComponent::NotifyManaAbilityUsed()
 {
 	float EmpowerBonus = 0.0f;

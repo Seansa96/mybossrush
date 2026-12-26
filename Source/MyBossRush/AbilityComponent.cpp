@@ -3,6 +3,8 @@
 #include "AbilityComponent.h"
 
 #include "AbilityDefinition.h"
+#include "ArcaneExergyComponent.h"
+#include "CombatStatsComponent.h"
 #include "CombatStatusComponent.h"
 #include "CombatTargetingComponent.h"
 #include "DodgeComponent.h"
@@ -11,9 +13,11 @@
 #include "TestEncounterBoss.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
@@ -22,7 +26,7 @@
 
 UAbilityComponent::UAbilityComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
 	ActionBarSlots.SetNum(DefaultActionBarSize);
 }
 
@@ -266,14 +270,94 @@ bool UAbilityComponent::IsAbilityOnCooldown(const UAbilityDefinition* AbilityDef
 float UAbilityComponent::GetEffectiveManaCost(const UAbilityDefinition* AbilityDefinition) const
 {
 	if (!AbilityDefinition) return 0.0f;
+	float Cost = AbilityDefinition->ManaCost;
 	if (const AActor* Owner = GetOwner())
 	{
+		if (AbilityDefinition->bAffectedByExergyManaCost)
+		{
+			if (const UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>())
+			{
+				Cost *= Exergy->GetManaCostMultiplier();
+			}
+		}
 		if (const UCombatStatusComponent* Statuses = Owner->FindComponentByClass<UCombatStatusComponent>())
 		{
-			return Statuses->GetModifiedManaCost(AbilityDefinition->ManaCost);
+			return Statuses->GetModifiedManaCost(Cost);
 		}
 	}
-	return AbilityDefinition->ManaCost;
+	return FMath::Max(0.0f, Cost);
+}
+
+float UAbilityComponent::GetEffectiveCastTime(const UAbilityDefinition* AbilityDefinition) const
+{
+	if (!AbilityDefinition || (!AbilityDefinition->bHasCastTime && !AbilityDefinition->bIsChanneled) || AbilityDefinition->CastTime <= KINDA_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+	float Time = AbilityDefinition->CastTime;
+	if (const AActor* Owner = GetOwner())
+	{
+		if (AbilityDefinition->bAffectedByExergyCastTime)
+		{
+			if (const UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>())
+			{
+				Time *= Exergy->GetCastTimeMultiplier();
+			}
+		}
+		if (AbilityDefinition->bAffectedByHaste)
+		{
+			if (const UCombatStatsComponent* Stats = Owner->FindComponentByClass<UCombatStatsComponent>())
+			{
+				Time /= Stats->GetHasteMultiplier();
+			}
+		}
+	}
+	return FMath::Max(0.1f, Time);
+}
+
+float UAbilityComponent::GetEffectiveGlobalCooldownDuration() const
+{
+	float Gcd = GlobalCooldownDuration;
+	if (const AActor* Owner = GetOwner())
+	{
+		if (const UCombatStatsComponent* Stats = Owner->FindComponentByClass<UCombatStatsComponent>())
+		{
+			Gcd /= Stats->GetHasteMultiplier();
+		}
+	}
+	return FMath::Max(0.25f, Gcd);
+}
+
+FText UAbilityComponent::GetActiveCastDisplayName() const
+{
+	return ActiveCastAbility ? ActiveCastAbility->DisplayName : FText::GetEmpty();
+}
+
+float UAbilityComponent::GetActiveCastProgress() const
+{
+	if (!ActiveCastAbility || ActiveCastDuration <= KINDA_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+	const float Raw = FMath::Clamp(ActiveCastElapsed / ActiveCastDuration, 0.0f, 1.0f);
+	return bActiveCastIsChannel ? (1.0f - Raw) : Raw;
+}
+
+float UAbilityComponent::GetActiveCastRemainingSeconds() const
+{
+	if (!ActiveCastAbility)
+	{
+		return 0.0f;
+	}
+	return FMath::Max(0.0f, ActiveCastDuration - ActiveCastElapsed);
+}
+
+void UAbilityComponent::HandleDodgeStarted()
+{
+	if (ActiveCastAbility && !ActiveCastAbility->bCanContinueDuringDodge)
+	{
+		CancelCurrentCast();
+	}
 }
 
 bool UAbilityComponent::IsAbilityProcReady(const UAbilityDefinition* AbilityDefinition) const
@@ -293,7 +377,8 @@ bool UAbilityComponent::CanUseAbility(UAbilityDefinition* AbilityDefinition) con
 		return false;
 	}
 	const UHealthComponent* OwnerHealth = OwnerHealthComponent ? OwnerHealthComponent.Get() : Owner->FindComponentByClass<UHealthComponent>();
-	if (!bCombatEnabled || (OwnerHealth && OwnerHealth->IsDead()) || !IsValid(AbilityDefinition) || !IsAbilityKnown(AbilityDefinition) || !HasEnoughMana(AbilityDefinition))
+	const bool bIsActiveStolen = (ActiveStolenAbility != nullptr && AbilityDefinition == ActiveStolenAbility.Get());
+	if (!bCombatEnabled || (OwnerHealth && OwnerHealth->IsDead()) || !IsValid(AbilityDefinition) || (!IsAbilityKnown(AbilityDefinition) && !bIsActiveStolen) || !HasEnoughMana(AbilityDefinition))
 	{
 		return false;
 	}
@@ -301,6 +386,29 @@ bool UAbilityComponent::CanUseAbility(UAbilityDefinition* AbilityDefinition) con
 	if (IsAbilityOnCooldown(AbilityDefinition))
 	{
 		return false;
+	}
+
+	if (ActiveCastAbility && !AbilityDefinition->bCanBeUsedWhileCasting)
+	{
+		return false;
+	}
+
+	if (AbilityDefinition->EffectType == EAbilityEffectType::ArcaneWrathDump)
+	{
+		const UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>();
+		if (!Exergy || Exergy->GetExergyStacks() <= 0)
+		{
+			return false;
+		}
+	}
+
+	if (AbilityDefinition->EffectType == EAbilityEffectType::EvocationChannel)
+	{
+		const UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>();
+		if (!Exergy || !Exergy->CanUseEvocation())
+		{
+			return false;
+		}
 	}
 
 	if (AbilityDefinition->RequiredStrikeCount > 0 && ConsecutiveStrikeCount < AbilityDefinition->RequiredStrikeCount)
@@ -336,6 +444,12 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 		return true;
 	}
 
+	// If currently casting/channeling and this ability is allowed mid-cast, cancel current cast only if configured.
+	if (ActiveCastAbility && AbilityDefinition->bCanBeUsedWhileCasting && AbilityDefinition->bCancelsCurrentCast)
+	{
+		FinishActiveCastState(true);
+	}
+
 	AActor* CapturedTarget = AbilityDefinition->bRequiresTarget ? GetRequiredTargetActor(AbilityDefinition) : nullptr;
 	UHealthComponent* TargetHealthComponent = CapturedTarget ? CapturedTarget->FindComponentByClass<UHealthComponent>() : nullptr;
 	if (AbilityDefinition->bRequiresTarget && (!IsValid(TargetHealthComponent) || TargetHealthComponent->IsDead()))
@@ -343,6 +457,41 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 		return false;
 	}
 
+	const bool bIsActiveStolen = (ActiveStolenAbility != nullptr && AbilityDefinition == ActiveStolenAbility.Get());
+	const float EffectiveCastTime = GetEffectiveCastTime(AbilityDefinition);
+
+	// Planted cast (non-channeled): starts GCD immediately; spends Mana, applies CD, and executes on cast completion.
+	if (EffectiveCastTime > KINDA_SMALL_NUMBER && !AbilityDefinition->bIsChanneled)
+	{
+		if (AbilityDefinition->bTriggersGlobalCooldown)
+		{
+			LastGlobalCooldownTime = CurrentTime;
+		}
+		ActiveCastAbility = AbilityDefinition;
+		ActiveCastTarget = CapturedTarget;
+		ActiveCastElapsed = 0.0f;
+		ActiveCastDuration = EffectiveCastTime;
+		ActiveCastTotalTicks = 0;
+		ActiveCastTicksFired = 0;
+		bActiveCastIsChannel = false;
+
+		if (AbilityDefinition->CastSwingSound && GetWorld() && GetOwner())
+		{
+			UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbilityDefinition->CastSwingSound, GetOwner()->GetActorLocation(), AbilityDefinition->CastSwingSoundVolume, AbilityDefinition->CastSwingSoundPitch);
+		}
+		if (AbilityDefinition->AttackMontage && !(Dodge && Dodge->IsDodging()))
+		{
+			if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+			{
+				Character->PlayAnimMontage(AbilityDefinition->AttackMontage, FMath::Max(0.1f, AbilityDefinition->MontagePlayRate));
+				ActiveAbilityMontage = AbilityDefinition->AttackMontage;
+			}
+		}
+		OnAbilitiesChanged.Broadcast(this);
+		return true;
+	}
+
+	// Instant or Channeled ability: spend Mana and start GCD/Cooldown immediately.
 	const float EffectiveManaCost = GetEffectiveManaCost(AbilityDefinition);
 	if (EffectiveManaCost > 0.0f && (!ResourceComponent || !ResourceComponent->SpendResource(EResourceType::Mana, EffectiveManaCost)))
 	{
@@ -356,16 +505,6 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 	if (AbilityDefinition->Cooldown > 0.0f)
 	{
 		AbilityCooldownEndTimes.Add(AbilityDefinition, CurrentTime + AbilityDefinition->Cooldown);
-	}
-
-	// Update Flourish 2-Strike proc counter
-	if (AbilityDefinition->RequiredStrikeCount > 0)
-	{
-		ConsecutiveStrikeCount = 0;
-	}
-	else if (AbilityDefinition->bCountsAsStrikeForProcs)
-	{
-		++ConsecutiveStrikeCount;
 	}
 
 	// Trigger Poise "Mana-spending ability empowers next auto-attack"
@@ -386,6 +525,52 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbilityDefinition->CastSwingSound, GetOwner()->GetActorLocation(), AbilityDefinition->CastSwingSoundVolume, FinalCastPitch);
 	}
 
+	// Channeled ability (e.g. Arcane Missiles or Evocation)
+	if (EffectiveCastTime > KINDA_SMALL_NUMBER && AbilityDefinition->bIsChanneled)
+	{
+		ActiveCastAbility = AbilityDefinition;
+		ActiveCastTarget = CapturedTarget;
+		ActiveCastElapsed = 0.0f;
+		ActiveCastDuration = EffectiveCastTime;
+		ActiveCastTotalTicks = (AbilityDefinition->EffectType == EAbilityEffectType::ChanneledDamage)
+			? FMath::Max(1, AbilityDefinition->ChannelTickCount)
+			: 0;
+		ActiveCastTicksFired = 0;
+		bActiveCastIsChannel = true;
+
+		if (AbilityDefinition->ExergyStacksGranted > 0)
+		{
+			if (UArcaneExergyComponent* Exergy = GetOwner()->FindComponentByClass<UArcaneExergyComponent>())
+			{
+				Exergy->AddExergyStacks(AbilityDefinition->ExergyStacksGranted);
+			}
+		}
+		if (AbilityDefinition->AttackMontage && !(Dodge && Dodge->IsDodging()))
+		{
+			if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+			{
+				Character->PlayAnimMontage(AbilityDefinition->AttackMontage, FMath::Max(0.1f, AbilityDefinition->MontagePlayRate));
+				ActiveAbilityMontage = AbilityDefinition->AttackMontage;
+			}
+		}
+		if (bIsActiveStolen)
+		{
+			RevertStolenAbilitySlot();
+		}
+		OnAbilitiesChanged.Broadcast(this);
+		return true;
+	}
+
+	// Update Flourish 2-Strike proc counter
+	if (AbilityDefinition->RequiredStrikeCount > 0)
+	{
+		ConsecutiveStrikeCount = 0;
+	}
+	else if (AbilityDefinition->bCountsAsStrikeForProcs)
+	{
+		++ConsecutiveStrikeCount;
+	}
+
 	// Visual priority: dodge > Ability > auto-attack (same slot group interrupts lower-priority auto-attack).
 	if (AbilityDefinition->AttackMontage && !(Dodge && Dodge->IsDodging()))
 	{
@@ -396,10 +581,27 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 		}
 	}
 
+	if (bIsActiveStolen)
+	{
+		RevertStolenAbilitySlot();
+	}
+
 	// Execute effect by type
+	if (AbilityDefinition->EffectType == EAbilityEffectType::BlinkTeleport)
+	{
+		ExecuteBlinkTeleport(AbilityDefinition);
+		return true;
+	}
+
 	if (AbilityDefinition->EffectType == EAbilityEffectType::SelfBuff)
 	{
 		ApplySelfBuffEffect(AbilityDefinition);
+		return true;
+	}
+
+	if (AbilityDefinition->EffectType == EAbilityEffectType::SpellstealInterrupt)
+	{
+		ExecuteSpellsteal(AbilityDefinition, CapturedTarget);
 		return true;
 	}
 
@@ -418,12 +620,8 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 
 	if (AbilityDefinition->bRequiresTarget && (AbilityDefinition->BaseDamage > 0.0f || AbilityDefinition->EffectType == EAbilityEffectType::ApplyBleedDoT))
 	{
-		float AbilityDamageMultiplier = 1.0f;
-		if (const UCombatStatusComponent* OwnerStatuses = GetOwner()->FindComponentByClass<UCombatStatusComponent>())
-		{
-			AbilityDamageMultiplier = OwnerStatuses->GetAbilityDamageMultiplier();
-		}
-		const float ComputedDamage = AbilityDefinition->BaseDamage * AbilityDamageMultiplier;
+		bool bWasCrit = false;
+		const float ComputedDamage = ComputeScaledAbilityDamage(AbilityDefinition, AbilityDefinition->BaseDamage, bWasCrit);
 		const float Delay = FMath::Max(0.0f, AbilityDefinition->ContactTime);
 		UParticleSystem* ImpactVFX = AbilityDefinition->HitImpactEffect ? AbilityDefinition->HitImpactEffect.Get() : DefaultHitImpactEffect.Get();
 		USoundBase* ImpactSFX = AbilityDefinition->HitImpactSound ? AbilityDefinition->HitImpactSound.Get() : DefaultHitImpactSound.Get();
@@ -455,6 +653,14 @@ bool UAbilityComponent::UseAbility(UAbilityDefinition* AbilityDefinition)
 		}
 	}
 
+	if (AbilityDefinition->ExergyStacksGranted > 0)
+	{
+		if (UArcaneExergyComponent* Exergy = GetOwner()->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			Exergy->AddExergyStacks(AbilityDefinition->ExergyStacksGranted);
+		}
+	}
+
 	return true;
 }
 
@@ -480,8 +686,355 @@ void UAbilityComponent::ApplySelfBuffEffect(const UAbilityDefinition* AbilityDef
 	Buff.ManaCostReductionThreshold = AbilityDefinition->BuffManaCostReductionThreshold;
 	Buff.AttackLifestealPercent = AbilityDefinition->BuffAttackLifestealPercent;
 	Buff.EmpowerNextAutoOnManaAbilityBonus = AbilityDefinition->BuffEmpowerNextAutoBonus;
+	Buff.HasteBonusPercent = AbilityDefinition->BuffHasteBonusPercent;
 	Buff.SourceActor = GetOwner();
 	OwnerStatuses->ApplyOrRefreshStatus(Buff);
+}
+
+float UAbilityComponent::ComputeScaledAbilityDamage(const UAbilityDefinition* AbilityDefinition, float RawBaseDamage, bool& OutWasCrit) const
+{
+	OutWasCrit = false;
+	if (!AbilityDefinition || RawBaseDamage <= 0.0f)
+	{
+		return 0.0f;
+	}
+	float Damage = RawBaseDamage;
+	if (const AActor* Owner = GetOwner())
+	{
+		if (const UCombatStatusComponent* OwnerStatuses = Owner->FindComponentByClass<UCombatStatusComponent>())
+		{
+			Damage *= OwnerStatuses->GetAbilityDamageMultiplier();
+		}
+		if (AbilityDefinition->bAffectedByExergyDamage)
+		{
+			if (const UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>())
+			{
+				Damage *= Exergy->GetDamageMultiplier();
+			}
+		}
+		if (AbilityDefinition->bUseSpellScaling)
+		{
+			if (const UCombatStatsComponent* Stats = Owner->FindComponentByClass<UCombatStatsComponent>())
+			{
+				Damage *= Stats->GetSpellDamageMultiplier();
+				const float CritChance = Stats->GetCritChancePercent();
+				if (CritChance >= 100.0f || (CritChance > 0.0f && FMath::FRandRange(0.0f, 100.0f) < CritChance))
+				{
+					OutWasCrit = true;
+					Damage *= Stats->GetCritDamageMultiplier();
+				}
+			}
+		}
+	}
+	return Damage;
+}
+
+bool UAbilityComponent::ExecuteBlinkTeleport(const UAbilityDefinition* AbilityDefinition)
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character || !AbilityDefinition || !GetWorld())
+	{
+		return false;
+	}
+
+	FVector Dir = Character->GetLastMovementInputVector().GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = Character->GetVelocity().GetSafeNormal2D();
+	}
+	if (Dir.IsNearlyZero())
+	{
+		Dir = Character->GetActorForwardVector().GetSafeNormal2D();
+	}
+
+	const FVector Start = Character->GetActorLocation();
+	const float Dist = FMath::Max(100.0f, AbilityDefinition->BlinkDistance);
+	FVector TargetPos = Start + Dir * Dist;
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MageBlink), false, Character);
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FHitResult Hit;
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	const float Radius = Capsule ? Capsule->GetScaledCapsuleRadius() : 34.0f;
+	const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 88.0f;
+	if (GetWorld()->SweepSingleByObjectType(Hit, Start, TargetPos, FQuat::Identity, ObjectParams, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.85f), QueryParams))
+	{
+		TargetPos = Start + Dir * FMath::Max(0.0f, Hit.Distance - 12.0f);
+	}
+
+	TGuardValue<bool> BlinkGuard(bSuppressMoveCancelDuringBlink, true);
+	Character->SetActorLocation(TargetPos, false, nullptr, ETeleportType::TeleportPhysics);
+
+	if (UParticleSystem* VFX = AbilityDefinition->HitImpactEffect ? AbilityDefinition->HitImpactEffect.Get() : DefaultHitImpactEffect.Get())
+	{
+		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), VFX, Start, FRotator::ZeroRotator, FVector(AbilityDefinition->HitImpactScale), true);
+		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), VFX, TargetPos, FRotator::ZeroRotator, FVector(AbilityDefinition->HitImpactScale), true);
+	}
+	if (AbilityDefinition->HitImpactSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbilityDefinition->HitImpactSound, TargetPos, AbilityDefinition->HitImpactSoundVolume, AbilityDefinition->HitImpactSoundPitch);
+	}
+	return true;
+}
+
+bool UAbilityComponent::ExecuteSpellsteal(const UAbilityDefinition* AbilityDefinition, AActor* CapturedTarget)
+{
+	ATestEncounterBoss* Boss = Cast<ATestEncounterBoss>(CapturedTarget);
+	if (!Boss || !Boss->IsCurrentCastInterruptible())
+	{
+		return false;
+	}
+
+	const FString CastName = Boss->GetCurrentCastName();
+	if (!Boss->TryInterruptCast())
+	{
+		return false;
+	}
+
+	if (AbilityDefinition->HitImpactSound && GetWorld())
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbilityDefinition->HitImpactSound, Boss->GetActorLocation(), AbilityDefinition->HitImpactSoundVolume, AbilityDefinition->HitImpactSoundPitch);
+	}
+
+	UAbilityDefinition* StolenDef = nullptr;
+	for (const TPair<FString, TObjectPtr<UAbilityDefinition>>& Pair : SpellstealAbilityMap)
+	{
+		if (Pair.Value && !Pair.Key.IsEmpty() && CastName.Contains(Pair.Key, ESearchCase::IgnoreCase))
+		{
+			StolenDef = Pair.Value.Get();
+			break;
+		}
+	}
+	if (!StolenDef)
+	{
+		StolenDef = DefaultStolenAbility.Get();
+	}
+
+	if (StolenDef)
+	{
+		const int32 SlotIdx = FindSlotForAbility(const_cast<UAbilityDefinition*>(AbilityDefinition));
+		if (SlotIdx != INDEX_NONE)
+		{
+			ActiveStolenSlotIndex = SlotIdx;
+			OriginalSpellstealAbility = const_cast<UAbilityDefinition*>(AbilityDefinition);
+			ActiveStolenAbility = StolenDef;
+			StolenAbilityRemaining = FMath::Max(1.0f, AbilityDefinition->SpellstealHoldDuration);
+			ActionBarSlots[SlotIdx] = StolenDef;
+			OnAbilitiesChanged.Broadcast(this);
+		}
+	}
+	return true;
+}
+
+void UAbilityComponent::RevertStolenAbilitySlot()
+{
+	if (ActiveStolenSlotIndex != INDEX_NONE && ActionBarSlots.IsValidIndex(ActiveStolenSlotIndex) && OriginalSpellstealAbility)
+	{
+		ActionBarSlots[ActiveStolenSlotIndex] = OriginalSpellstealAbility;
+	}
+	ActiveStolenSlotIndex = INDEX_NONE;
+	OriginalSpellstealAbility = nullptr;
+	ActiveStolenAbility = nullptr;
+	StolenAbilityRemaining = 0.0f;
+	OnAbilitiesChanged.Broadcast(this);
+}
+
+void UAbilityComponent::FinishActiveCastState(bool bStopMontage)
+{
+	ActiveCastAbility = nullptr;
+	ActiveCastTarget.Reset();
+	ActiveCastElapsed = 0.0f;
+	ActiveCastDuration = 0.0f;
+	ActiveCastTotalTicks = 0;
+	ActiveCastTicksFired = 0;
+	bActiveCastIsChannel = false;
+	if (bStopMontage)
+	{
+		StopActiveAbilityMontage(0.10f);
+	}
+	OnAbilitiesChanged.Broadcast(this);
+}
+
+void UAbilityComponent::FireActiveChannelTick()
+{
+	UAbilityDefinition* Def = ActiveCastAbility.Get();
+	AActor* Target = ActiveCastTarget.Get();
+	if (!Def || !IsValid(Target))
+	{
+		return;
+	}
+	bool bWasCrit = false;
+	const float PerTickBaseDamage = Def->BaseDamage / static_cast<float>(FMath::Max(1, ActiveCastTotalTicks));
+	const float TickDamage = ComputeScaledAbilityDamage(Def, PerTickBaseDamage, bWasCrit);
+	UParticleSystem* ImpactVFX = Def->HitImpactEffect ? Def->HitImpactEffect.Get() : DefaultHitImpactEffect.Get();
+	USoundBase* ImpactSFX = Def->HitImpactSound ? Def->HitImpactSound.Get() : DefaultHitImpactSound.Get();
+	ApplyCapturedHit(Target, Def, TickDamage, AbilityRange, ImpactVFX, Def->HitImpactScale, Def->HitImpactDuration, ImpactSFX, Def->HitImpactSoundVolume, Def->HitImpactSoundPitch, Def->SoundPitchRandomVariance);
+}
+
+void UAbilityComponent::CompleteActiveCast()
+{
+	UAbilityDefinition* Def = ActiveCastAbility.Get();
+	AActor* Target = ActiveCastTarget.Get();
+	const bool bWasChannel = bActiveCastIsChannel;
+	FinishActiveCastState(false);
+
+	if (!Def || !GetOwner() || !GetWorld())
+	{
+		return;
+	}
+
+	if (bWasChannel)
+	{
+		if (Def->EffectType == EAbilityEffectType::EvocationChannel)
+		{
+			if (UArcaneExergyComponent* Exergy = GetOwner()->FindComponentByClass<UArcaneExergyComponent>())
+			{
+				Exergy->ActivateEvocationAscendance();
+			}
+			if (UParticleSystem* VFX = Def->HitImpactEffect ? Def->HitImpactEffect.Get() : DefaultHitImpactEffect.Get())
+			{
+				UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), VFX, GetOwner()->GetActorLocation(), FRotator::ZeroRotator, FVector(Def->HitImpactScale), true);
+			}
+			if (Def->HitImpactSound)
+			{
+				UGameplayStatics::PlaySoundAtLocation(GetWorld(), Def->HitImpactSound, GetOwner()->GetActorLocation(), Def->HitImpactSoundVolume, Def->HitImpactSoundPitch);
+			}
+		}
+		return;
+	}
+
+	// Non-channeled planted cast: revalidate target, spend Mana, apply CD, and resolve effect.
+	if (Def->bRequiresTarget)
+	{
+		const UHealthComponent* TargetHealth = IsValid(Target) ? Target->FindComponentByClass<UHealthComponent>() : nullptr;
+		if (!IsValid(TargetHealth) || TargetHealth->IsDead() || GetOwner()->GetDistanceTo(Target) > AbilityRange)
+		{
+			return;
+		}
+	}
+
+	const float EffectiveManaCost = GetEffectiveManaCost(Def);
+	if (EffectiveManaCost > 0.0f && (!ResourceComponent || !ResourceComponent->SpendResource(EResourceType::Mana, EffectiveManaCost)))
+	{
+		return;
+	}
+
+	if (Def->Cooldown > 0.0f)
+	{
+		AbilityCooldownEndTimes.Add(Def, GetWorld()->GetTimeSeconds() + Def->Cooldown);
+	}
+
+	if (ActiveStolenAbility == Def)
+	{
+		RevertStolenAbilitySlot();
+	}
+
+	UParticleSystem* ImpactVFX = Def->HitImpactEffect ? Def->HitImpactEffect.Get() : DefaultHitImpactEffect.Get();
+	USoundBase* ImpactSFX = Def->HitImpactSound ? Def->HitImpactSound.Get() : DefaultHitImpactSound.Get();
+
+	if (Def->EffectType == EAbilityEffectType::ArcaneWrathDump)
+	{
+		if (UArcaneExergyComponent* Exergy = GetOwner()->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			const int32 DumpedStacks = Exergy->DumpExergyStacks();
+			if (DumpedStacks > 0 && IsValid(Target))
+			{
+				bool bWasCrit = false;
+				const float RawTotal = Def->BaseDamage * static_cast<float>(DumpedStacks);
+				const float ComputedDamage = ComputeScaledAbilityDamage(Def, RawTotal, bWasCrit);
+				ApplyCapturedHit(Target, Def, ComputedDamage, AbilityRange, ImpactVFX, Def->HitImpactScale, Def->HitImpactDuration, ImpactSFX, Def->HitImpactSoundVolume, Def->HitImpactSoundPitch, Def->SoundPitchRandomVariance);
+			}
+		}
+		return;
+	}
+
+	if (Def->bRequiresTarget && (Def->BaseDamage > 0.0f || Def->EffectType == EAbilityEffectType::ApplyBleedDoT))
+	{
+		bool bWasCrit = false;
+		const float ComputedDamage = ComputeScaledAbilityDamage(Def, Def->BaseDamage, bWasCrit);
+		ApplyCapturedHit(Target, Def, ComputedDamage, AbilityRange, ImpactVFX, Def->HitImpactScale, Def->HitImpactDuration, ImpactSFX, Def->HitImpactSoundVolume, Def->HitImpactSoundPitch, Def->SoundPitchRandomVariance);
+	}
+
+	if (Def->ExergyStacksGranted > 0)
+	{
+		if (UArcaneExergyComponent* Exergy = GetOwner()->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			Exergy->AddExergyStacks(Def->ExergyStacksGranted);
+		}
+	}
+}
+
+void UAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (ActiveStolenAbility && StolenAbilityRemaining > 0.0f)
+	{
+		StolenAbilityRemaining -= DeltaTime;
+		if (StolenAbilityRemaining <= 0.0f)
+		{
+			RevertStolenAbilitySlot();
+		}
+	}
+
+	if (!ActiveCastAbility)
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!bCombatEnabled || !IsValid(Owner))
+	{
+		CancelCurrentCast();
+		return;
+	}
+
+	if (!bSuppressMoveCancelDuringBlink)
+	{
+		if (const ACharacter* Character = Cast<ACharacter>(Owner))
+		{
+			if (Character->GetVelocity().Size2D() > CastCancelMoveSpeedThreshold
+				|| Character->GetLastMovementInputVector().SizeSquared2D() > 0.01f)
+			{
+				CancelCurrentCast();
+				return;
+			}
+		}
+	}
+
+	if (ActiveCastAbility->bRequiresTarget)
+	{
+		AActor* Target = ActiveCastTarget.Get();
+		const UHealthComponent* TargetHealth = IsValid(Target) ? Target->FindComponentByClass<UHealthComponent>() : nullptr;
+		if (!IsValid(TargetHealth) || TargetHealth->IsDead() || Owner->GetDistanceTo(Target) > AbilityRange)
+		{
+			CancelCurrentCast();
+			return;
+		}
+	}
+
+	ActiveCastElapsed += DeltaTime;
+
+	if (bActiveCastIsChannel && ActiveCastTotalTicks > 0 && ActiveCastDuration > KINDA_SMALL_NUMBER)
+	{
+		const float Interval = ActiveCastDuration / static_cast<float>(ActiveCastTotalTicks);
+		while (ActiveCastTicksFired < ActiveCastTotalTicks && ActiveCastElapsed + KINDA_SMALL_NUMBER >= Interval * static_cast<float>(ActiveCastTicksFired + 1))
+		{
+			++ActiveCastTicksFired;
+			FireActiveChannelTick();
+			if (!ActiveCastAbility)
+			{
+				return;
+			}
+		}
+	}
+
+	if (ActiveCastElapsed + KINDA_SMALL_NUMBER >= ActiveCastDuration)
+	{
+		CompleteActiveCast();
+	}
 }
 
 void UAbilityComponent::ApplyBleedDoTEffect(AActor* Target, const UAbilityDefinition* AbilityDefinition)
@@ -633,11 +1186,15 @@ void UAbilityComponent::CancelCurrentCast()
 	{
 		World->GetTimerManager().ClearTimer(QueueTimerHandle);
 	}
+	if (ActiveCastAbility)
+	{
+		FinishActiveCastState(true);
+	}
 }
 
 float UAbilityComponent::GetGlobalCooldownRemaining() const
 {
-	return GetWorld() ? FMath::Max(0.f, GlobalCooldownDuration - (GetWorld()->GetTimeSeconds() - LastGlobalCooldownTime)) : 0.f;
+	return GetWorld() ? FMath::Max(0.f, GetEffectiveGlobalCooldownDuration() - (GetWorld()->GetTimeSeconds() - LastGlobalCooldownTime)) : 0.f;
 }
 
 void UAbilityComponent::ResetCombatState()
@@ -646,6 +1203,17 @@ void UAbilityComponent::ResetCombatState()
 	CancelPendingHits();
 	StopActiveImpactEmitters();
 	StopActiveAbilityMontage(0.0f);
+	if (HasActiveStolenAbility())
+	{
+		RevertStolenAbilitySlot();
+	}
+	if (AActor* Owner = GetOwner())
+	{
+		if (UArcaneExergyComponent* Exergy = Owner->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			Exergy->ResetExergyState();
+		}
+	}
 	LastGlobalCooldownTime = -1000.f;
 	ConsecutiveStrikeCount = 0;
 	AbilityCooldownEndTimes.Reset();

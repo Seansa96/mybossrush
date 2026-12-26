@@ -99,6 +99,9 @@ struct FActiveCombatStatus
 	float EmpowerNextAutoOnManaAbilityBonus = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status")
+	float HasteBonusPercent = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Status")
 	float NextAutoFlatDamageBonus = 0.0f;
 
 	// Bleed DoT Res Gen parameters
@@ -183,6 +186,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Combat|Status")
 	float GetAttackLifestealFraction() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Status")
+	float GetHasteBonusPercent() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Combat|Status")
 	void NotifyManaAbilityUsed();

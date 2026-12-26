@@ -210,6 +210,34 @@ public:
 	UFUNCTION(BlueprintPure, Category = "HUD|Combat")
 	FText GetStrikeStatusText() const;
 
+	// Player Cast/Channel Bar & Arcane Exergy getters (for UMG binding in WBP_EncounterHUD)
+	UFUNCTION(BlueprintPure, Category = "HUD|Casting")
+	bool IsPlayerCasting() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Casting")
+	FText GetPlayerCastName() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Casting")
+	float GetPlayerCastProgress() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Casting")
+	float GetPlayerCastRemainingSeconds() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Mage")
+	bool HasArcaneExergy() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Mage")
+	int32 GetExergyStacks() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Mage")
+	bool IsExergyInRecovery() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Mage")
+	bool IsExergyInverted() const;
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Mage")
+	FText GetExergyStatusText() const;
+
 	UFUNCTION(BlueprintPure, Category = "HUD|Encounter")
 	FText GetEncounterMessageText() const;
 

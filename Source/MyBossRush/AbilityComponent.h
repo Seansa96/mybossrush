@@ -29,8 +29,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability")
 	bool bCombatEnabled = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability", meta=(ClampMin="0.0", UIMin="50.0", UIMax="1500.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability", meta=(ClampMin="0.0", UIMin="50.0", UIMax="3000.0"))
 	float AbilityRange = 250.f;
+
+	/** Horizontal movement speed (cm/s) above which planted casts and channels are canceled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|Casting", meta=(ClampMin="5.0", UIMin="10.0", UIMax="200.0"))
+	float CastCancelMoveSpeedThreshold = 25.f;
+
+	/** Maps interrupted boss cast names (e.g. "Soul Bolt", "Fires of Eternal Rage") to the stolen player spell. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|Spellsteal")
+	TMap<FString, TObjectPtr<UAbilityDefinition>> SpellstealAbilityMap;
+
+	/** Fallback stolen ability when an interrupted boss cast isn't explicitly listed in SpellstealAbilityMap. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|Spellsteal")
+	TObjectPtr<UAbilityDefinition> DefaultStolenAbility = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ability|VFX")
 	TObjectPtr<UParticleSystem> DefaultHitImpactEffect = nullptr;
@@ -49,6 +61,42 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ability")
 	float GetEffectiveManaCost(const UAbilityDefinition* AbilityDefinition) const;
+
+	UFUNCTION(BlueprintPure, Category="Ability")
+	float GetEffectiveCastTime(const UAbilityDefinition* AbilityDefinition) const;
+
+	UFUNCTION(BlueprintPure, Category="Ability")
+	float GetEffectiveGlobalCooldownDuration() const;
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	bool IsCastingOrChanneling() const { return ActiveCastAbility != nullptr; }
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	bool IsChanneling() const { return ActiveCastAbility != nullptr && bActiveCastIsChannel; }
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	UAbilityDefinition* GetActiveCastAbility() const { return ActiveCastAbility; }
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	FText GetActiveCastDisplayName() const;
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	float GetActiveCastProgress() const;
+
+	UFUNCTION(BlueprintPure, Category="Ability|Casting")
+	float GetActiveCastRemainingSeconds() const;
+
+	UFUNCTION(BlueprintPure, Category="Ability|Spellsteal")
+	bool HasActiveStolenAbility() const { return ActiveStolenAbility != nullptr && ActiveStolenSlotIndex != INDEX_NONE; }
+
+	UFUNCTION(BlueprintPure, Category="Ability|Spellsteal")
+	UAbilityDefinition* GetActiveStolenAbility() const { return ActiveStolenAbility; }
+
+	UFUNCTION(BlueprintPure, Category="Ability|Spellsteal")
+	float GetStolenAbilityRemainingSeconds() const { return FMath::Max(0.0f, StolenAbilityRemaining); }
+
+	UFUNCTION(BlueprintCallable, Category="Ability|Casting")
+	void HandleDodgeStarted();
 
 	UFUNCTION(BlueprintPure, Category="Ability")
 	int32 GetStrikeProcCount() const { return ConsecutiveStrikeCount; }
@@ -124,6 +172,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
 	struct FPendingAbilityHit
@@ -167,6 +216,13 @@ private:
 	void ApplyCapturedHit(AActor* CapturedTarget, UAbilityDefinition* AbilityDef, float Damage, float Range, UParticleSystem* ImpactEffect, float ImpactScale, float ImpactDuration, USoundBase* ImpactSound, float ImpactSoundVolume, float ImpactSoundPitch, float PitchRandomVariance);
 	void ApplySelfBuffEffect(const UAbilityDefinition* AbilityDefinition);
 	void ApplyBleedDoTEffect(AActor* Target, const UAbilityDefinition* AbilityDefinition);
+	float ComputeScaledAbilityDamage(const UAbilityDefinition* AbilityDefinition, float RawBaseDamage, bool& OutWasCrit) const;
+	bool ExecuteBlinkTeleport(const UAbilityDefinition* AbilityDefinition);
+	bool ExecuteSpellsteal(const UAbilityDefinition* AbilityDefinition, AActor* CapturedTarget);
+	void RevertStolenAbilitySlot();
+	void CompleteActiveCast();
+	void FireActiveChannelTick();
+	void FinishActiveCastState(bool bStopMontage);
 	void StopActiveImpactEmitters();
 	void StopActiveAbilityMontage(float BlendOutTime);
 
@@ -186,4 +242,24 @@ private:
 	int32 NextHitId = 1;
 	TArray<FPendingAbilityHit> PendingHits;
 	TArray<TWeakObjectPtr<UParticleSystemComponent>> ActiveImpactEmitters;
+
+	// Active planted cast or channel state
+	UPROPERTY()
+	TObjectPtr<UAbilityDefinition> ActiveCastAbility = nullptr;
+
+	TWeakObjectPtr<AActor> ActiveCastTarget;
+	float ActiveCastElapsed = 0.0f;
+	float ActiveCastDuration = 0.0f;
+	int32 ActiveCastTotalTicks = 0;
+	int32 ActiveCastTicksFired = 0;
+	bool bActiveCastIsChannel = false;
+	bool bSuppressMoveCancelDuringBlink = false;
+
+	// Temporary Spellsteal slot replacement state
+	int32 ActiveStolenSlotIndex = INDEX_NONE;
+	UPROPERTY()
+	TObjectPtr<UAbilityDefinition> OriginalSpellstealAbility = nullptr;
+	UPROPERTY()
+	TObjectPtr<UAbilityDefinition> ActiveStolenAbility = nullptr;
+	float StolenAbilityRemaining = 0.0f;
 };

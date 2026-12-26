@@ -4,6 +4,7 @@
 #include "AbilityComponent.h"
 #include "AbilityDefinition.h"
 #include "AdventurerCharacter.h"
+#include "ArcaneExergyComponent.h"
 #include "CombatStatusComponent.h"
 #include "CombatTargetingComponent.h"
 #include "DodgeComponent.h"
@@ -673,14 +674,136 @@ FText UEncounterHUDWidget::GetStrikeStatusText() const
 	return FText::FromString(TEXT("Strike  Inactive"));
 }
 
+bool UEncounterHUDWidget::IsPlayerCasting() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UAbilityComponent* Ability = Player->FindComponentByClass<UAbilityComponent>())
+		{
+			return Ability->IsCastingOrChanneling();
+		}
+	}
+	return false;
+}
+
+FText UEncounterHUDWidget::GetPlayerCastName() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UAbilityComponent* Ability = Player->FindComponentByClass<UAbilityComponent>())
+		{
+			return Ability->GetActiveCastDisplayName();
+		}
+	}
+	return FText::GetEmpty();
+}
+
+float UEncounterHUDWidget::GetPlayerCastProgress() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UAbilityComponent* Ability = Player->FindComponentByClass<UAbilityComponent>())
+		{
+			return Ability->GetActiveCastProgress();
+		}
+	}
+	return 0.0f;
+}
+
+float UEncounterHUDWidget::GetPlayerCastRemainingSeconds() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UAbilityComponent* Ability = Player->FindComponentByClass<UAbilityComponent>())
+		{
+			return Ability->GetActiveCastRemainingSeconds();
+		}
+	}
+	return 0.0f;
+}
+
+bool UEncounterHUDWidget::HasArcaneExergy() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		return Player->FindComponentByClass<UArcaneExergyComponent>() != nullptr;
+	}
+	return false;
+}
+
+int32 UEncounterHUDWidget::GetExergyStacks() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UArcaneExergyComponent* Exergy = Player->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			return Exergy->GetExergyStacks();
+		}
+	}
+	return 0;
+}
+
+bool UEncounterHUDWidget::IsExergyInRecovery() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UArcaneExergyComponent* Exergy = Player->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			return Exergy->IsInRecovery();
+		}
+	}
+	return false;
+}
+
+bool UEncounterHUDWidget::IsExergyInverted() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UArcaneExergyComponent* Exergy = Player->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			return Exergy->IsInverted();
+		}
+	}
+	return false;
+}
+
+FText UEncounterHUDWidget::GetExergyStatusText() const
+{
+	if (const APawn* Player = GetObservedPlayer())
+	{
+		if (const UArcaneExergyComponent* Exergy = Player->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			if (Exergy->IsInverted())
+			{
+				return FText::FromString(FString::Printf(TEXT("EVOCATION ASCENDANCE (%d Exergy)  %.1fs"),
+					Exergy->GetExergyStacks(), Exergy->GetInvertedRemaining()));
+			}
+			if (Exergy->IsInRecovery())
+			{
+				return FText::FromString(FString::Printf(TEXT("EXERGY RECOVERY (4x Mana Regen)  %.1fs"),
+					Exergy->GetRecoveryRemaining()));
+			}
+			return FText::FromString(FString::Printf(TEXT("Arcane Exergy: %d  (+%.0f%% Dmg)"),
+				Exergy->GetExergyStacks(), (Exergy->GetDamageMultiplier() - 1.0f) * 100.0f));
+		}
+	}
+	return FText::GetEmpty();
+}
+
 FText UEncounterHUDWidget::GetEncounterMessageText() const
 {
 	if (const AMyBossRushGameMode* Mode = GetEncounterGameMode())
 	{
 		if (Mode->bSelectingBoss)
-			return FText::FromString(Mode->bInfernalSelected
-				? TEXT("ARENA MARSHAL     [1] Sevarog      [2] Infernal Demon Lord (selected)")
-				: TEXT("ARENA MARSHAL     [1] Sevarog (selected)      [2] Infernal Demon Lord"));
+		{
+			const TCHAR* BossStr = Mode->bInfernalSelected
+				? TEXT("[1] Sevarog   [2] Infernal (selected)")
+				: TEXT("[1] Sevarog (selected)   [2] Infernal");
+			const TCHAR* ClassStr = Mode->bMageSelected
+				? TEXT("[3] Adventurer   [4] Arcane Mage (selected)")
+				: TEXT("[3] Adventurer (selected)   [4] Arcane Mage");
+			return FText::FromString(FString::Printf(TEXT("ARENA MARSHAL   %s   |   %s"), BossStr, ClassStr));
+		}
 		return FText::FromString(Mode->EncounterMessage);
 	}
 	return FText::GetEmpty();
@@ -696,7 +819,7 @@ FText UEncounterHUDWidget::GetInteractionPromptText() const
 	if (Adventurer)
 	{
 		if (Mode && Mode->NearMarshal())
-			return FText::FromString(Mode->bSelectingBoss ? TEXT("[1] Sevarog   [2] Infernal Demon Lord   [E] Cancel") : TEXT("[E] Arena Marshal - Choose boss"));
+			return FText::FromString(Mode->bSelectingBoss ? TEXT("[1] Sevarog  [2] Infernal  |  [3] Adventurer  [4] Arcane Mage  |  [E] Close") : TEXT("[E] Arena Marshal - Choose Boss & Class"));
 		if (const AEncounterVendorActor* Vendor = Adventurer->FindNearbyVendor())
 		{
 			return FText::FromString(FString::Printf(TEXT("[E] Talk to %s  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg"), *Vendor->VendorName.ToString(), GoldAmount));
@@ -704,7 +827,10 @@ FText UEncounterHUDWidget::GetInteractionPromptText() const
 	}
 	if (Mode && Mode->IsInLobby())
 	{
-		return FText::FromString(FString::Printf(TEXT("LOBBY  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg  |  Arena: %s"), GoldAmount, Mode->bInfernalSelected ? TEXT("Infernal Demon Lord") : TEXT("Sevarog")));
+		return FText::FromString(FString::Printf(TEXT("LOBBY (%s)  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg  |  Arena: %s"),
+			Mode->bMageSelected ? TEXT("Arcane Mage") : TEXT("Adventurer"),
+			GoldAmount,
+			Mode->bInfernalSelected ? TEXT("Infernal Demon Lord") : TEXT("Sevarog")));
 	}
 	return FText::GetEmpty();
 }
@@ -765,7 +891,7 @@ TArray<FActionBarSlotView> UEncounterHUDWidget::GetActionBarSlots() const
 			const float AbCD = Abilities->GetAbilityCooldownRemaining(Ability);
 			const float EffectiveCD = Ability->bTriggersGlobalCooldown ? FMath::Max(AbCD, GCD) : AbCD;
 			View.CooldownRemaining = EffectiveCD;
-			View.CooldownTotal = AbCD > 0.0f ? Ability->Cooldown : (Ability->bTriggersGlobalCooldown ? 1.0f : 0.0f);
+			View.CooldownTotal = AbCD > 0.0f ? Ability->Cooldown : (Ability->bTriggersGlobalCooldown ? Abilities->GetEffectiveGlobalCooldownDuration() : 0.0f);
 			View.bIsOnCooldown = EffectiveCD > KINDA_SMALL_NUMBER;
 			const float Cost = Abilities->GetEffectiveManaCost(Ability);
 			View.bInsufficientMana = Cost > 0.0f && (!Resources || !Resources->CanSpendResource(EResourceType::Mana, Cost));
@@ -773,7 +899,7 @@ TArray<FActionBarSlotView> UEncounterHUDWidget::GetActionBarSlots() const
 			View.ProcStacks = Ability->RequiredStrikeCount > 0 ? FMath::Min(Abilities->GetStrikeProcCount(), Ability->RequiredStrikeCount) : 0;
 			View.bIsProcced = Abilities->IsAbilityProcReady(Ability);
 			View.bInterruptAlertActive = bTargetInterruptible
-				&& Ability->EffectType == EAbilityEffectType::InterruptTargetCast
+				&& (Ability->EffectType == EAbilityEffectType::InterruptTargetCast || Ability->EffectType == EAbilityEffectType::SpellstealInterrupt)
 				&& !View.bIsOnCooldown
 				&& !View.bInsufficientMana;
 			View.bIsUsable = Abilities->CanUseAbility(Ability);

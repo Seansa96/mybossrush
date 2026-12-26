@@ -18,7 +18,12 @@ enum class EAbilityEffectType : uint8
 	DirectDamage,
 	ApplyBleedDoT,
 	InterruptTargetCast,
-	SelfBuff
+	SelfBuff,
+	ChanneledDamage,
+	ArcaneWrathDump,
+	EvocationChannel,
+	BlinkTeleport,
+	SpellstealInterrupt
 };
 
 UCLASS(BlueprintType)
@@ -57,11 +62,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0"))
 	float Cooldown = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
 	float CastTime = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
 	bool bHasCastTime = false;
+
+	/** When true, this ability channels over CastTime (firing ChannelTickCount ticks for ChanneledDamage or completing at the end for EvocationChannel). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
+	bool bIsChanneled = false;
+
+	/** Number of damage bolts/ticks fired across a ChanneledDamage channel (e.g. Arcane Missiles). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing", meta = (ClampMin = "1", UIMin = "1", UIMax = "12"))
+	int32 ChannelTickCount = 4;
+
+	/** When true, caster Haste reduces CastTime/channel duration. Set false on Arcane Wrath to keep its cast time constant at 3.0s. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
+	bool bAffectedByHaste = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Timing")
 	bool bTriggersGlobalCooldown = true;
@@ -132,6 +149,38 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Buff", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "50.0"))
 	float BuffEmpowerNextAutoBonus = 0.0f;
+
+	/** Haste (%) granted while this SelfBuff is active (e.g. Stolen Eternal Rage +40% Haste). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Buff", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "200.0"))
+	float BuffHasteBonusPercent = 0.0f;
+
+	/** When true, damage scales with Intellect (SpellDamageMultiplier) and rolls Critical Strike (CritDamageMultiplier). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Caster")
+	bool bUseSpellScaling = false;
+
+	/** Base Arcane Exergy stacks granted when this spell finishes/channels (doubled during Evocation). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Exergy", meta = (ClampMin = "0", UIMin = "0", UIMax = "5"))
+	int32 ExergyStacksGranted = 0;
+
+	/** When true, Arcane Exergy stacks multiply this spell's damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Exergy")
+	bool bAffectedByExergyDamage = false;
+
+	/** When true, Arcane Exergy stacks modify this spell's cast/channel time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Exergy")
+	bool bAffectedByExergyCastTime = false;
+
+	/** When true, Arcane Exergy stacks modify this spell's Mana cost. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Exergy")
+	bool bAffectedByExergyManaCost = false;
+
+	/** Teleport distance (cm) for BlinkTeleport abilities. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Mobility", meta = (ClampMin = "100.0", UIMin = "300.0", UIMax = "2000.0"))
+	float BlinkDistance = 900.0f;
+
+	/** Maximum seconds a stolen ability stays slotted after a successful Spellsteal interrupt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect|Spellsteal", meta = (ClampMin = "1.0", UIMin = "5.0", UIMax = "30.0"))
+	float SpellstealHoldDuration = 15.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ability|Effect")
 	FLinearColor StatusBadgeColor = FLinearColor(0.35f, 0.72f, 1.0f, 1.0f);

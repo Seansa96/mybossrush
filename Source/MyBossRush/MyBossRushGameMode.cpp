@@ -3,6 +3,8 @@
 #include "MyBossRushGameMode.h"
 #include "EncounterMusicComponent.h"
 #include "AdventurerCharacter.h"
+#include "ArcaneExergyComponent.h"
+#include "MageCharacter.h"
 #include "TestEncounterBoss.h"
 #include "InfernalLord.h"
 #include "Components/StaticMeshComponent.h"
@@ -52,8 +54,9 @@ void AMyBossRushGameMode::SetCombatEnabled(bool bEnabled)
 	}
 	if (auto* Attack = EncounterPlayer->FindComponentByClass<UAutoAttackComponent>())
 	{
-		Attack->bCombatEnabled = bEnabled;
-		if (!bEnabled) Attack->ResetAttack();
+		const bool bAllowAuto = bEnabled && EncounterPlayer->bUseAutoAttack;
+		Attack->bCombatEnabled = bAllowAuto;
+		if (!bAllowAuto) Attack->ResetAttack();
 	}
 }
 
@@ -78,6 +81,70 @@ bool AMyBossRushGameMode::ChooseBoss(bool bInfernal)
 	bInfernalSelected = bInfernal;
 	SpawnOrResetBoss(ArenaGate->BossSpawnWorldLocation);
 	return IsValid(Boss);
+}
+
+bool AMyBossRushGameMode::ChoosePlayerClass(bool bSelectMage)
+{
+	if (!bSelectingBoss || !NearMarshal() || !IsValid(EncounterPlayer)) return false;
+	bSelectingBoss = false;
+	if (bMageSelected == bSelectMage)
+	{
+		return true;
+	}
+
+	UClass* TargetClass = nullptr;
+	if (bSelectMage)
+	{
+		if (!MageClass)
+		{
+			MageClass = LoadClass<AMageCharacter>(nullptr, TEXT("/Game/Mage/BP_Mage.BP_Mage_C"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		TargetClass = MageClass ? MageClass.Get() : AMageCharacter::StaticClass();
+	}
+	else
+	{
+		TargetClass = DefaultPawnClass ? DefaultPawnClass.Get() : AAdventurerCharacter::StaticClass();
+		if (TargetClass && TargetClass->IsChildOf(AMageCharacter::StaticClass()))
+		{
+			TargetClass = LoadClass<AAdventurerCharacter>(nullptr, TEXT("/Game/Blueprints/Encounter/BP_Adventurer.BP_Adventurer_C"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!TargetClass) TargetClass = AAdventurerCharacter::StaticClass();
+		}
+	}
+
+	const FTransform CurrentTransform = EncounterPlayer->GetActorTransform();
+	AController* OldController = EncounterPlayer->GetController();
+	EncounterPlayer->CloseAllMenus();
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAdventurerCharacter* NewPawn = GetWorld()->SpawnActor<AAdventurerCharacter>(TargetClass, CurrentTransform.GetLocation(), CurrentTransform.Rotator(), Params);
+	if (!IsValid(NewPawn))
+	{
+		return false;
+	}
+
+	AAdventurerCharacter* OldPawn = EncounterPlayer;
+	EncounterPlayer = NewPawn;
+	bMageSelected = bSelectMage;
+	if (OldController)
+	{
+		OldController->Possess(NewPawn);
+	}
+	if (IsValid(OldPawn))
+	{
+		OldPawn->Destroy();
+	}
+
+	SetCombatEnabled(false);
+	if (IsValid(Boss))
+	{
+		Boss->ResetEncounter(EncounterPlayer);
+	}
+	if (auto* Targeting = EncounterPlayer->FindComponentByClass<UCombatTargetingComponent>())
+	{
+		Targeting->SetTarget(Boss);
+	}
+	return true;
 }
 
 void AMyBossRushGameMode::SpawnOrResetBoss(const FVector& SpawnLocation)
@@ -129,6 +196,7 @@ void AMyBossRushGameMode::ResetEncounter(bool bToLobby, bool bTeleportPlayer)
 		if (auto* Resource = EncounterPlayer->FindComponentByClass<UResourceComponent>())
 			Resource->SetResource(EResourceType::Mana, Resource->GetMaxResource(EResourceType::Mana));
 		if (auto* Ability = EncounterPlayer->FindComponentByClass<UAbilityComponent>()) Ability->ResetCombatState();
+		if (auto* Exergy = EncounterPlayer->FindComponentByClass<UArcaneExergyComponent>()) Exergy->ResetExergyState();
 		if (auto* Attack = EncounterPlayer->FindComponentByClass<UAutoAttackComponent>()) Attack->ResetAttack();
 		if (auto* Dodge = EncounterPlayer->FindComponentByClass<UDodgeComponent>()) Dodge->ResetDodge();
 		if (auto* Statuses = EncounterPlayer->FindComponentByClass<UCombatStatusComponent>()) Statuses->ClearAllStatuses();

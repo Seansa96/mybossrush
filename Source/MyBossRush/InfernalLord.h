@@ -154,6 +154,7 @@ public:
 
 private:
 	friend class FInfernalEncounterTest;
+	friend class FMageSlice1FoundationTest;
 	enum class EMove : uint8 { Idle, Track, Locked, Charge, Rest, Rain, Falling, Rage, Dance, Wall, Exposed, Chaos, Eruption, Collapse };
 	EMove Move = EMove::Idle;
 	float Age = 0, Duration = 1, SpeedFactor = 1, StunLeft = 0;

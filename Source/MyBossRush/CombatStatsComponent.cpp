@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CombatStatsComponent.h"
+#include "CombatStatusComponent.h"
 #include "EquipmentComponent.h"
 #include "GearItemDefinition.h"
 #include "HealthComponent.h"
@@ -49,11 +50,27 @@ float UCombatStatsComponent::GetPhysicalDamageMultiplier() const
 	return FMath::Clamp(Constant / (Constant + Armor), 0.1f, 1.0f);
 }
 
+float UCombatStatsComponent::GetTotalHastePercent() const
+{
+	float StatusHaste = 0.0f;
+	if (const AActor* Owner = GetOwner())
+	{
+		if (const UCombatStatusComponent* Statuses = Owner->FindComponentByClass<UCombatStatusComponent>())
+		{
+			StatusHaste = Statuses->GetHasteBonusPercent();
+		}
+	}
+	return FMath::Max(-50.0f, BaseHastePercent + BonusHastePercent + StatusHaste);
+}
+
 void UCombatStatsComponent::RecalculateStats()
 {
 	float TotalStamina = 0.0f;
 	float TotalArmor = 0.0f;
 	float TotalAttackSpeed = 0.0f;
+	float TotalIntellect = 0.0f;
+	float TotalHaste = 0.0f;
+	float TotalCrit = 0.0f;
 
 	if (!EquipmentComponent && GetOwner())
 	{
@@ -91,6 +108,15 @@ void UCombatStatsComponent::RecalculateStats()
 					case EGearStat::AttackSpeed:
 						TotalAttackSpeed += Mod.Value;
 						break;
+					case EGearStat::Intellect:
+						TotalIntellect += Mod.Value;
+						break;
+					case EGearStat::Haste:
+						TotalHaste += Mod.Value;
+						break;
+					case EGearStat::CriticalStrike:
+						TotalCrit += Mod.Value;
+						break;
 					default:
 						break;
 					}
@@ -103,6 +129,9 @@ void UCombatStatsComponent::RecalculateStats()
 	BonusMaxHealth = FMath::Max(0.0f, TotalStamina * HealthPerStamina);
 	BonusArmor = FMath::Max(0.0f, TotalArmor);
 	BonusAttackSpeedPercent = TotalAttackSpeed;
+	BonusIntellect = TotalIntellect;
+	BonusHastePercent = TotalHaste;
+	BonusCritChancePercent = TotalCrit;
 
 	if (HealthComponent)
 	{

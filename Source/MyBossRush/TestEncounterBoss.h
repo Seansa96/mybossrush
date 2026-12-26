@@ -402,6 +402,7 @@ public:
 	TObjectPtr<UActorVoiceComponent> VoiceComponent;
 
 private:
+	friend class FMageSlice1FoundationTest;
 	void BeginNextAttack();
 	void BeginWindup();
 	void BeginSoulBoltCast();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ResourceComponent.h"
+#include "ArcaneExergyComponent.h"
 #include "CombatStatusComponent.h"
 #include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
@@ -36,7 +37,11 @@ void UResourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	{
 		if (const UCombatStatusComponent* StatusComp = Owner->FindComponentByClass<UCombatStatusComponent>())
 		{
-			ManaRegenMultiplier = StatusComp->GetManaRegenMultiplier();
+			ManaRegenMultiplier *= StatusComp->GetManaRegenMultiplier();
+		}
+		if (const UArcaneExergyComponent* ExergyComp = Owner->FindComponentByClass<UArcaneExergyComponent>())
+		{
+			ManaRegenMultiplier *= ExergyComp->GetManaRegenMultiplier();
 		}
 	}
 

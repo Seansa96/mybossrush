@@ -96,6 +96,10 @@ bool UDodgeComponent::TryDodge()
 	}
 
 	Character->GetCharacterMovement()->StopMovementImmediately();
+	if (UAbilityComponent* AbilityComp = Character->FindComponentByClass<UAbilityComponent>())
+	{
+		AbilityComp->HandleDodgeStarted();
+	}
 	Elapsed = 0.f;
 	SlideSide = 0.f;
 	bDodging = true;

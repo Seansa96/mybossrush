@@ -215,6 +215,16 @@ void AAdventurerCharacter::BeginPlay()
 	}
 
 	Super::BeginPlay();
+	InitializeClassLoadout();
+
+	if (CombatStatsComponent)
+	{
+		CombatStatsComponent->RecalculateStats();
+	}
+}
+
+void AAdventurerCharacter::InitializeClassLoadout()
+{
 	ApplySwordAttachment();
 
 	if (AutoAttackComponent && !AutoAttackComponent->AttackMontage)
@@ -304,11 +314,6 @@ void AAdventurerCharacter::BeginPlay()
 			}
 		}
 	}
-
-	if (CombatStatsComponent)
-	{
-		CombatStatsComponent->RecalculateStats();
-	}
 }
 
 void AAdventurerCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -382,6 +387,7 @@ void AAdventurerCharacter::UseActionSlot(int32 SlotIndex)
 		if (auto* Mode = GetWorld()->GetAuthGameMode<AMyBossRushGameMode>(); Mode && Mode->bSelectingBoss)
 		{
 			if (SlotIndex == 0 || SlotIndex == 1) Mode->ChooseBoss(SlotIndex == 1);
+			else if (SlotIndex == 2 || SlotIndex == 3) Mode->ChoosePlayerClass(SlotIndex == 3);
 			return;
 		}
 		AbilityComponent->UseAbilityInSlot(SlotIndex);
