@@ -149,6 +149,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter")
 	FString BossDisplayName = TEXT("Sevarog");
+	/** Optional encounter-specific track; empty uses the shared music definition. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Music")
+	TSoftObjectPtr<USoundBase> BattleMusic;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter", meta=(ClampMin="0.0", UIMin="100.0", UIMax="1500.0"))
 	float ConeRange = 450.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter", meta=(ClampMin="1.0", ClampMax="180.0", UIMin="15.0", UIMax="180.0"))

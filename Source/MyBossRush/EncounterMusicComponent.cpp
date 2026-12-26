@@ -100,7 +100,8 @@ void UEncounterMusicComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (Phase==EEncounterPhase::Lobby && !Music && GetWorld()->GetTimeSeconds()>=NextLobbyTime)
 		StartMusic(PickLobbyTrack(Definition->LobbyTracks),Definition->LobbyVolume);
 	else if (Phase==EEncounterPhase::Active && !Music)
-		StartMusic(Definition->BossTrack,Definition->BossVolume);
+		StartMusic(IsValid(Mode->Boss) && !Mode->Boss->BattleMusic.IsNull()
+			? Mode->Boss->BattleMusic.LoadSynchronous() : Definition->BossTrack.Get(),Definition->BossVolume);
 	if (Music) Music->SetVolumeMultiplier((Phase==EEncounterPhase::Lobby ? Definition->LobbyVolume : Definition->BossVolume)*Duck);
 	if (Victory) Victory->SetVolumeMultiplier(Definition->VictoryVolume*Duck);
 }

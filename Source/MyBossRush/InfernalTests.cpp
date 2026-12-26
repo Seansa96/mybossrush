@@ -6,6 +6,7 @@
 #include "MyBossRushGameMode.h"
 #include "HealthComponent.h"
 #include "AbilityComponent.h"
+#include "ActorVoiceComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
@@ -31,6 +32,11 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	Boss->ResetEncounter(Player);
 	TestTrue(TEXT("Imported clips"), Boss->IdleAnimation && Boss->Roar && Boss->ChannelAnimation && Boss->DeathAnimation);
 	Boss->SetEncounterActive(true);
+	TestTrue(TEXT("Infernal pull"), Boss->VoiceComponent->GetLastPlayedCue() == FName(TEXT("Pull")));
+	for (const TCHAR* Cue : {TEXT("Pull"), TEXT("InfernalCharge"), TEXT("ChargeRelease"),
+		TEXT("AbyssalRain"), TEXT("ChaosRain"), TEXT("DanceOfHell"), TEXT("FiresOfEternalRage"),
+		TEXT("Interrupted"), TEXT("Eruption"), TEXT("Death")})
+		TestTrue(FString::Printf(TEXT("Voice pool %s"), Cue), Boss->VoiceComponent->HasCueLines(FName(Cue)));
 	using M = AInfernalLord::EMove;
 	auto Finish = [Boss]() { Boss->Tick(Boss->Duration+.001f); };
 	Finish();
@@ -38,6 +44,7 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	Finish();
 	Finish();
 	TestEqual(TEXT("Charge damage"), HP->CurrentHealth, 4980.f);
+	TestTrue(TEXT("Charge release grunt"), Boss->VoiceComponent->GetLastPlayedCue() == FName(TEXT("ChargeRelease")));
 	TestTrue(TEXT("Stun"), Boss->StunLeft > 0);
 	Finish();
 	TestFalse(TEXT("Rain cannot be interrupted"), Boss->TryInterruptCast());
@@ -80,6 +87,8 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	TestTrue(TEXT("Cleanup"), Boss->Walls.IsEmpty() && Boss->Imps.IsEmpty() && !Boss->IsCasting());
 	Boss->Enter(M::Rage, 3);
 	TestTrue(TEXT("Successful interrupt"), Boss->TryInterruptCast());
+	TestTrue(TEXT("Interrupt response"), Boss->VoiceComponent->GetLastPlayedCue() == FName(TEXT("Interrupted")));
+	TestTrue(TEXT("Own boss music"), Boss->BattleMusic.ToSoftObjectPath().ToString().Contains(TEXT("InfernalBoss")));
 	TestEqual(TEXT("No haste"), Boss->SpeedFactor, 1.f);
 	Boss->Destroy();
 	HP->ResetHealth();

@@ -1,5 +1,6 @@
 #include "InfernalLord.h"
 #include "AbilityComponent.h"
+#include "ActorVoiceComponent.h"
 #include "AutoAttackComponent.h"
 #include "CombatStatusComponent.h"
 #include "CombatTargetingComponent.h"
@@ -25,6 +26,7 @@ AInfernalLord::AInfernalLord()
 	BossMesh->SetSkeletalMesh(nullptr);
 	MeshRelativeScale = FVector(1);
 	MeshRelativeRotation = FRotator(0,-90,0);
+	BattleMusic = FSoftObjectPath(TEXT("/Game/Audio/Music/InfernalBoss.InfernalBoss"));
 }
 
 void AInfernalLord::ApplyPresentationAssets()
@@ -43,7 +45,33 @@ void AInfernalLord::ApplyPresentationAssets()
 	if (!DeathAnimation) DeathAnimation = Clip(TEXT("death"));
 	if (!Roar) Roar = Clip(TEXT("roar_02"));
 	if (!Leap) Leap = Clip(TEXT("jump"));
-	if (!RoarSound) RoarSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Voice/Sevarog/VO_Sevarog_Grunt_01.VO_Sevarog_Grunt_01"));
+	struct FPool { const TCHAR* Cue; const TCHAR* Prefix; int32 Count; };
+	const FPool Pools[] = {
+		{TEXT("Pull"), TEXT("idl_pull"), 3},
+		{TEXT("InfernalCharge"), TEXT("idl_charge"), 3},
+		{TEXT("ChargeRelease"), TEXT("idl_grunt"), 2},
+		{TEXT("AbyssalRain"), TEXT("idl_abyssalrain"), 2},
+		{TEXT("ChaosRain"), TEXT("idl_chaosrain"), 3},
+		{TEXT("DanceOfHell"), TEXT("idl_dance"), 3},
+		{TEXT("FiresOfEternalRage"), TEXT("idl_cast"), 3},
+		{TEXT("Interrupted"), TEXT("idl_successfulinterrupt"), 2},
+		{TEXT("Eruption"), TEXT("idl_eruption"), 1},
+		{TEXT("Death"), TEXT("idl_death"), 1}
+	};
+	for (const FPool& Pool : Pools)
+	{
+		FVoiceCueSet Set;
+		Set.Priority = 20;
+		Set.PitchMin = Set.PitchMax = 1.f;
+		for (int32 I=1; I<=Pool.Count; ++I)
+		{
+			const FString Name = FString::Printf(TEXT("%s_%d"), Pool.Prefix, I);
+			if (USoundBase* Sound = LoadObject<USoundBase>(nullptr,
+				*FString::Printf(TEXT("/Game/Audio/Voice/Infernal/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet))
+				Set.Lines.Add(Sound);
+		}
+		VoiceComponent->EnsureCuePopulated(FName(Pool.Cue), Set);
+	}
 	BossMesh->SetSkeletalMesh(BossSkeletalMesh);
 	BossMesh->SetRelativeTransform(FTransform(MeshRelativeRotation, MeshRelativeLocation, MeshRelativeScale));
 	PlayClip(IdleAnimation, true);
@@ -87,9 +115,22 @@ void AInfernalLord::SetEncounterActive(bool bActive)
 	ClearHazards();
 	SpeedFactor = 1;
 	bCombo = false;
-	if (Health->IsDead()) PlayClip(DeathAnimation);
-	else if (bActive && Victim.IsValid()) Enter(EMove::Track, TrackTime);
-	else PlayClip(IdleAnimation, true);
+	if (Health->IsDead())
+	{
+		VoiceComponent->PlayVoiceCue(TEXT("Death"), true);
+		PlayClip(DeathAnimation);
+	}
+	else if (bActive && Victim.IsValid())
+	{
+		VoiceComponent->ResetVoiceState(true, false);
+		VoiceComponent->PlayVoiceCue(TEXT("Pull"), true);
+		Enter(EMove::Track, TrackTime);
+	}
+	else
+	{
+		VoiceComponent->StopVoice(0.f);
+		PlayClip(IdleAnimation, true);
+	}
 }
 
 bool AInfernalLord::IsCasting() const
@@ -102,6 +143,7 @@ bool AInfernalLord::IsCurrentCastInterruptible() const { return Move == EMove::R
 bool AInfernalLord::TryInterruptCast()
 {
 	if (!IsCurrentCastInterruptible()) return false;
+	VoiceComponent->PlayVoiceCue(TEXT("Interrupted"), true, 0.f);
 	RestBefore(EMove::Dance);
 	return true;
 }
@@ -149,12 +191,26 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 	Move = NewMove;
 	Age = 0;
 	Duration = FMath::Max(.01f, Seconds);
+	const TCHAR* Cue = nullptr;
+	switch (Move)
+	{
+	case EMove::Track: Cue = TEXT("InfernalCharge"); break;
+	case EMove::Charge: Cue = TEXT("ChargeRelease"); break;
+	case EMove::Rain: Cue = TEXT("AbyssalRain"); break;
+	case EMove::Chaos: Cue = TEXT("ChaosRain"); break;
+	case EMove::Dance: Cue = TEXT("DanceOfHell"); break;
+	case EMove::Rage: Cue = TEXT("FiresOfEternalRage"); break;
+	case EMove::Eruption: Cue = TEXT("Eruption"); break;
+	default: break;
+	}
+	// Let the pull introduction finish; subsequent combat cues may preempt each other.
+	if (Cue && !(Move == EMove::Track && VoiceComponent->GetActiveVoiceCue() == FName(TEXT("Pull"))))
+		VoiceComponent->PlayVoiceCue(FName(Cue), true);
 	switch (Move)
 	{
 	case EMove::Track:
 		Aim();
 		PlayClip(Roar);
-		UGameplayStatics::PlaySoundAtLocation(this, RoarSound, GetActorLocation(), 1.f, .72f);
 		break;
 	case EMove::Charge:
 		bHit = false;
@@ -173,7 +229,6 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 			SetActorRotation((StartPoint-EndPoint).Rotation());
 		}
 		PlayClip(Leap);
-		UGameplayStatics::PlaySoundAtLocation(this, RoarSound, StartPoint, 1.f, .65f);
 		break;
 	case EMove::Falling:
 		Meteors.Reset();

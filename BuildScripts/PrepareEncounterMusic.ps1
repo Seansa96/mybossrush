@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force "$Library/Originals","$Library/Wav" | Out-Null
 $files=@{
     Boss='Tracks mp3/2. Shadowforge Convergence.mp3'
+    InfernalBoss='Tracks mp3/1. Whispers of the Abyss.mp3'
     Victory='victory_sound.mp3'
     CelticImpulse='lobby_music/Celtic_20Impulse.mp3'
     FolkRound='lobby_music/Folk_20Round.mp3'

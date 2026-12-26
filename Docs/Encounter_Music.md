@@ -1,6 +1,8 @@
 # Supplied Encounter Music
 
-Boss: **Shadowforge Convergence**, AlkaKrab, from the user's supplied Tracks mp3 folder. Only track 2 is used. Lobby: Kevin MacLeod's Celtic Impulse, Folk Round, Lord of the Land, Skye Cuillin, Suonatore di Liuto and Teller of the Tales.
+Sevarog: **Shadowforge Convergence**, AlkaKrab, from the user's supplied Tracks mp3 folder (track 2). Lobby: Kevin MacLeod's Celtic Impulse, Folk Round, Lord of the Land, Skye Cuillin, Suonatore di Liuto and Teller of the Tales.
+
+Infernal Demon Lord overrides the shared boss track with **Whispers of the Abyss**, AlkaKrab (user-supplied track 1). Its BattleMusic property is editor-tunable; Sevarog retains the shared boss track. The derived WAV stays beside the other selections on D:, imported as /Game/Audio/Music/InfernalBoss. Music licensing and Git exclusions below apply equally to this track.
 
 Lobby credits: Music by Kevin MacLeod (incompetech.com), licensed under Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/. Include these six titles, creator/source and license in the game's credits. Audio converted from user-supplied MP3 to PCM WAV for Unreal.
 
