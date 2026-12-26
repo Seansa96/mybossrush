@@ -20,6 +20,8 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 
 AInfernalLord::AInfernalLord()
@@ -29,6 +31,8 @@ AInfernalLord::AInfernalLord()
 	BossMesh->SetSkeletalMesh(nullptr);
 	// infernal_demon_lord.fbx is authored in meters (height ~3.2 units), so 95x scales it to ~304 cm towering boss height.
 	MeshRelativeScale = FVector(95.f);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Fire(TEXT("/Game/Effects/Infernal/M_FireWave.M_FireWave"));
+	WaveMaterial = Fire.Object;
 	MeshRelativeLocation = FVector(0.f, 0.f, -90.f);
 	MeshRelativeRotation = FRotator(0.f, -90.f, 0.f);
 	BattleMusic = FSoftObjectPath(TEXT("/Game/Audio/Music/InfernalBoss.InfernalBoss"));
@@ -223,6 +227,8 @@ void AInfernalLord::ClearHazards()
 	for (auto Imp : Imps) if (Imp.IsValid()) Imp->Destroy();
 	Imps.Reset();
 	Walls.Reset();
+	HideWavesFrom(0);
+	FlameClock = 0;
 	Meteors.Reset();
 	for (UStaticMeshComponent* M : Markers) if (IsValid(M)) M->SetVisibility(false);
 	ClearFireEmitters();
@@ -582,6 +588,8 @@ void AInfernalLord::Marker(const TCHAR* Shape, FVector Pos, FVector Size, FRotat
 void AInfernalLord::UpdateWalls(float Delta)
 {
 	const bool Wipe = Move == EMove::Collapse;
+	int32 WaveIndex = 0;
+	FlameClock += Delta * FlameSpeed;
 	const float Span = (ArenaBoundsMax-ArenaBoundsMin).Size();
 	for (int32 I=Walls.Num()-1; I>=0; --I)
 	{
@@ -601,10 +609,8 @@ void AInfernalLord::UpdateWalls(float Delta)
 		for (int Sign : {-1,1})
 		{
 			FVector P = Wall.Origin + Wall.Forward*Wall.Distance + Side*(175+Sign*(Span+Gap)*.5);
-			P.Z = GetGroundZ()+80;
-			Marker(TEXT("Cube"),P,FVector(60,Span-Gap,160),Wall.Forward.Rotation(),FLinearColor(5,.14,.01));
-			P.Z += 10*FMath::Sin(Age*23)+10;
-			Marker(TEXT("Cube"),P,FVector(65,Span-Gap,35),Wall.Forward.Rotation(),FLinearColor(5,1,.01));
+			P.Z = GetGroundZ();
+			if (Wall.Distance <= Span) DrawWave(WaveIndex++, P, Wall.Forward.Rotation(), Span-Gap);
 
 			// Place roaring fire emitters along the visible arena portion of each flame wall segment.
 			const int32 FireCount = FMath::Clamp(FlameWallEmittersPerSide, 1, 8);
@@ -624,6 +630,7 @@ void AInfernalLord::UpdateWalls(float Delta)
 		}
 		if (Wall.Distance > Span) Walls.RemoveAtSwap(I);
 	}
+	HideWavesFrom(WaveIndex);
 }
 
 void AInfernalLord::Tick(float Delta)

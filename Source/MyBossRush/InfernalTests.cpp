@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "InfernalLord.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "AdventurerCharacter.h"
 #include "EncounterArenaGate.h"
 #include "MyBossRushGameMode.h"
@@ -65,6 +67,21 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	TestTrue(TEXT("Combo wall"), Boss->Move == M::Wall);
 	Finish();
 	TestEqual(TEXT("Wall launched"), Boss->Walls.Num(), 1);
+	Boss->Tick(.016f);
+	TestNotNull(TEXT("Wave material loaded"), Boss->WaveMaterial.Get());
+	TestEqual(TEXT("Two wave segments"), Boss->WaveMeshes.Num(), 2);
+	if (Boss->WaveMeshes.Num() == 2)
+	{
+		auto* Left = Boss->WaveMeshes[0].Get();
+		auto* Right = Boss->WaveMeshes[1].Get();
+		const float Separation = FVector::Dist(Left->GetComponentLocation(), Right->GetComponentLocation());
+		const float Width = Left->GetProcMeshSection(0)->SectionLocalBox.GetSize().Y;
+		TestTrue(TEXT("Visual gap matches damage gap"), FMath::IsNearlyEqual(Separation-Width, Boss->GapWidth, .1f));
+		TestFalse(TEXT("Wave does not block movement"), Left->IsCollisionEnabled());
+		const FVector Crest = Left->GetProcMeshSection(0)->ProcVertexBuffer[5].Position;
+		Boss->Tick(.05f);
+		TestFalse(TEXT("Crest animates"), Crest.Equals(Left->GetProcMeshSection(0)->ProcVertexBuffer[5].Position));
+	}
 	Finish();
 	Finish();
 	Finish();
@@ -83,11 +100,15 @@ bool FInfernalEncounterTest::RunTest(const FString&)
 	Finish();
 	Finish();
 	TestEqual(TEXT("Four walls"), Boss->Walls.Num(), 4);
+	Boss->Tick(.016f);
+	TestEqual(TEXT("All four waves rendered"), Boss->WaveMeshes.Num(), 8);
 	HP->SetShield(5000);
 	Finish();
 	TestTrue(TEXT("Hard wipe"), HP->IsDead());
 	Boss->ResetEncounter(Player);
 	TestTrue(TEXT("Cleanup"), Boss->Walls.IsEmpty() && Boss->Imps.IsEmpty() && !Boss->IsCasting());
+	for (UProceduralMeshComponent* Mesh : Boss->WaveMeshes)
+		TestFalse(TEXT("No visible fire after reset"), Mesh->IsVisible());
 	Boss->Enter(M::Rage, 3);
 	TestTrue(TEXT("Successful interrupt"), Boss->TryInterruptCast());
 	TestTrue(TEXT("Interrupt response"), Boss->VoiceComponent->GetLastPlayedCue() == FName(TEXT("Interrupted")));

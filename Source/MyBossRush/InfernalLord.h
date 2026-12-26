@@ -62,6 +62,14 @@ public:
 	float GapWidth = 300.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="150", UIMax="150"))
 	float WallDamage = 50.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Fire Wave", meta=(ClampMin="30", UIMin="80", UIMax="350"))
+	float WaveHeight = 165.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Fire Wave", meta=(ClampMin="0", UIMin="0", UIMax="100"))
+	float CrestCurl = 48.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Fire Wave", meta=(ClampMin="0", UIMin="0", UIMax="3"))
+	float FlameSpeed = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Fire Wave")
+	TObjectPtr<UMaterialInterface> WaveMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="20", UIMax="20"))
 	float ExposedTime = 10.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="3", UIMax="3"))
@@ -132,6 +140,10 @@ private:
 		bool bTouched = false;
 	};
 	TArray<FWall> Walls;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UProceduralMeshComponent>> WaveMeshes;
+	float FlameClock = 0;
+	void DrawWave(int32 Index, FVector Center, FRotator Rotation, float Width);
+	void HideWavesFrom(int32 First);
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Markers;
 	UPROPERTY(Transient) TArray<TObjectPtr<UParticleSystemComponent>> FireEmitters;
 	UPROPERTY(Transient) TObjectPtr<UParticleSystemComponent> BossAuraEmitter;
