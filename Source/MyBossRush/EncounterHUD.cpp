@@ -399,6 +399,22 @@ void AEncounterHUD::DrawHUD()
 		}
 	}
 
+	if (bShowWorldNameplates && !Mode->IsInLobby())
+	{
+		for (TActorIterator<ATestEncounterBoss> It(GetWorld()); It; ++It)
+		{
+			if (*It == Boss || It->Health->IsDead() || !It->IsCasting()) continue;
+			FVector2D P;
+			if (!PlayerOwner->ProjectWorldLocationToScreen(It->GetActorLocation()+FVector(0,0,125), P, true)) continue;
+			const float X = P.X-70;
+			DrawRect(FLinearColor::Black, X-2, P.Y-2, 144, 22);
+			DrawRect(CurrentTarget == *It ? FLinearColor::Yellow : FLinearColor::Red,
+				X, P.Y, 140*It->Health->CurrentHealth/It->Health->MaxHealth, 11);
+			DrawRect(FLinearColor(1,.35,0), X, P.Y+13, 140*It->GetCurrentCastProgress(), 5);
+			DrawText(It->BossDisplayName, FLinearColor::White, X, P.Y-20);
+		}
+	}
+
 	// Draw tight world nameplates anchored snugly to the top of each living Shackles Runestone mesh
 	if (bShowWorldNameplates)
 	{

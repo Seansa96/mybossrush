@@ -4,6 +4,10 @@
 #include "EncounterMusicComponent.h"
 #include "AdventurerCharacter.h"
 #include "TestEncounterBoss.h"
+#include "InfernalLord.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "EncounterArenaGate.h"
 #include "EncounterHUD.h"
 #include "HealthComponent.h"
@@ -61,12 +65,33 @@ void AMyBossRushGameMode::SetGateLocked(bool bLocked)
 	}
 }
 
+bool AMyBossRushGameMode::NearMarshal() const
+{
+	return IsInLobby() && IsValid(ArenaGate) && IsValid(Marshal) && IsValid(EncounterPlayer)
+		&& FVector::Dist2D(Marshal->GetActorLocation(), EncounterPlayer->GetActorLocation()) < 210.f;
+}
+
+bool AMyBossRushGameMode::ChooseBoss(bool bInfernal)
+{
+	if (!bSelectingBoss || !NearMarshal()) return false;
+	bSelectingBoss = false;
+	bInfernalSelected = bInfernal;
+	SpawnOrResetBoss(ArenaGate->BossSpawnWorldLocation);
+	return IsValid(Boss);
+}
+
 void AMyBossRushGameMode::SpawnOrResetBoss(const FVector& SpawnLocation)
 {
 	if (IsValid(Boss)) Boss->Destroy();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	UClass* BossSpawnClass = BossClass ? BossClass.Get() : ATestEncounterBoss::StaticClass();
+	if (bInfernalSelected)
+	{
+		if (!InfernalClass)
+			InfernalClass = LoadClass<AInfernalLord>(nullptr, TEXT("/Game/InfernalLord/BP_InfernalLord.BP_InfernalLord_C"));
+		BossSpawnClass = InfernalClass ? InfernalClass.Get() : AInfernalLord::StaticClass();
+	}
 	Boss = GetWorld()->SpawnActor<ATestEncounterBoss>(BossSpawnClass, SpawnLocation, FRotator::ZeroRotator, Params);
 	if (IsValid(Boss)) Boss->ResetEncounter(EncounterPlayer);
 	if (IsValid(EncounterPlayer))
@@ -81,6 +106,7 @@ void AMyBossRushGameMode::SpawnOrResetBoss(const FVector& SpawnLocation)
 void AMyBossRushGameMode::ResetEncounter(bool bToLobby, bool bTeleportPlayer)
 {
 	bEncounterActive = false;
+	bSelectingBoss = false;
 	DeathResetRemaining = 0.0f;
 	Countdown = StartCountdownDuration;
 	SetCombatEnabled(false);
@@ -232,11 +258,34 @@ void AMyBossRushGameMode::Tick(float DeltaSeconds)
 		PlayerStartTransform = EncounterPlayer->GetActorTransform();
 		ArenaGate = Cast<AEncounterArenaGate>(UGameplayStatics::GetActorOfClass(this, AEncounterArenaGate::StaticClass()));
 		bHasLobbyGate = IsValid(ArenaGate);
+		if (bHasLobbyGate)
+		{
+			const FVector Pos = PlayerStartTransform.TransformPosition(MarshalOffset);
+			auto* Stand = GetWorld()->SpawnActor<AStaticMeshActor>(Pos, PlayerStartTransform.Rotator());
+			if (Stand)
+			{
+				Marshal = Stand;
+				Stand->SetMobility(EComponentMobility::Movable);
+				Stand->SetActorEnableCollision(false);
+				auto* Mesh = Stand->GetStaticMeshComponent();
+				Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+				Mesh->SetWorldScale3D(FVector(.65,.65,1.6));
+				auto* Label = NewObject<UTextRenderComponent>(Stand);
+				Label->SetupAttachment(Mesh);
+				Label->SetAbsolute(false, false, true);
+				Label->SetRelativeLocationAndRotation(FVector(0,0,65), FRotator(0,180,0));
+				Label->SetHorizontalAlignment(EHTA_Center);
+				Label->SetWorldSize(21);
+				Label->SetText(FText::FromString(TEXT("Arena Marshal [E]")));
+				Label->RegisterComponent();
+			}
+		}
 		bInitialized = true;
 		ResetEncounter(bHasLobbyGate, false);
 		return;
 	}
 
+	if (!NearMarshal()) bSelectingBoss = false;
 	if (Phase == EEncounterPhase::Lobby)
 	{
 		return;

@@ -677,6 +677,10 @@ FText UEncounterHUDWidget::GetEncounterMessageText() const
 {
 	if (const AMyBossRushGameMode* Mode = GetEncounterGameMode())
 	{
+		if (Mode->bSelectingBoss)
+			return FText::FromString(Mode->bInfernalSelected
+				? TEXT("ARENA MARSHAL     [1] Sevarog      [2] Infernal Demon Lord (selected)")
+				: TEXT("ARENA MARSHAL     [1] Sevarog (selected)      [2] Infernal Demon Lord"));
 		return FText::FromString(Mode->EncounterMessage);
 	}
 	return FText::GetEmpty();
@@ -691,6 +695,8 @@ FText UEncounterHUDWidget::GetInteractionPromptText() const
 
 	if (Adventurer)
 	{
+		if (Mode && Mode->NearMarshal())
+			return FText::FromString(Mode->bSelectingBoss ? TEXT("[1] Sevarog   [2] Infernal Demon Lord   [E] Cancel") : TEXT("[E] Arena Marshal - Choose boss"));
 		if (const AEncounterVendorActor* Vendor = Adventurer->FindNearbyVendor())
 		{
 			return FText::FromString(FString::Printf(TEXT("[E] Talk to %s  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg"), *Vendor->VendorName.ToString(), GoldAmount));
@@ -698,7 +704,7 @@ FText UEncounterHUDWidget::GetInteractionPromptText() const
 	}
 	if (Mode && Mode->IsInLobby())
 	{
-		return FText::FromString(FString::Printf(TEXT("LOBBY  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg  |  Walk east into the Arena to fight Sevarog"), GoldAmount));
+		return FText::FromString(FString::Printf(TEXT("LOBBY  |  [I] Inventory  [K] Ability Tree  |  Gold: %dg  |  Arena: %s"), GoldAmount, Mode->bInfernalSelected ? TEXT("Infernal Demon Lord") : TEXT("Sevarog")));
 	}
 	return FText::GetEmpty();
 }

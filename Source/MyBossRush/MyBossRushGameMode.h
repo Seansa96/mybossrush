@@ -30,6 +30,18 @@ class MYBOSSRUSH_API AMyBossRushGameMode : public AGameModeBase
 
 public:
 	AMyBossRushGameMode();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Selection")
+	TSubclassOf<class AInfernalLord> InfernalClass;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Selection")
+	FVector MarshalOffset = FVector(165, 115, -10);
+	UPROPERTY(BlueprintReadOnly, Category="Encounter|Selection")
+	bool bInfernalSelected = false;
+	UPROPERTY(BlueprintReadOnly, Category="Encounter|Selection")
+	bool bSelectingBoss = false;
+	UPROPERTY(Transient) TObjectPtr<AActor> Marshal;
+	bool NearMarshal() const;
+	UFUNCTION(BlueprintCallable, Category="Encounter|Selection")
+	bool ChooseBoss(bool bInfernal);
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Music") TObjectPtr<UEncounterMusicComponent> MusicComponent;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Music") TSoftObjectPtr<UEncounterMusicDefinition> MusicDefinition;
 	virtual void BeginPlay() override;
@@ -87,6 +99,7 @@ public:
 	int32 BossKillsCount = 0;
 
 private:
+	friend class FInfernalEncounterTest;
 	void StartEncounter();
 	void ResetEncounter(bool bToLobby, bool bTeleportPlayer);
 	void SpawnOrResetBoss(const FVector& SpawnLocation);

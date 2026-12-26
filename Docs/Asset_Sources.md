@@ -124,3 +124,13 @@ Keep the entire D: library external. `.gitignore` additionally excludes local `A
 - `BuildScripts/SetupPlayerHurtAudio.ps1` trims three existing takes at 0.30, 2.06 and 3.68 seconds into 0.88, 0.70 and 0.50-second mono PCM WAVs. Short edge fades and loudness normalization are editing only; no audio is generated. Requires ffmpeg on PATH. Existing selections are never overwritten.
 - Selected files and hash/provenance manifest: `D:/GameAssetLibrary/Selections/MyBossRush/Audio/PlayerHurt`. `BuildScripts/InstallPlayerHurtAudio.py` verifies the manifest and imports only these three into `/Game/Audio/Combat/PlayerHurt`. Imports remain ignored by Git and never touch the private WoW reference folder.
 - See [Movement_And_Hit_Feedback.md](Movement_And_Hit_Feedback.md) for the focused, non-destructive HUD wiring and tuning. Audio preference and movement feel still require an in-game listening/playtest pass.
+
+## Infernal Demon Lord
+
+User-supplied Boss_Demo_Pack.zip, Made by Natan (studio.tripo3d.ai / rapidassets.ai). The supplied LICENSE.txt allows game use and modification but restricts raw redistribution. Keep source files under Saved/DemonSource and the imported model and Blueprint under Content/InfernalLord, outside Git.
+
+After compiling the editor target, run UnrealEditor-Cmd with the project path and -ExecutePythonScript pointing at BuildScripts/InstallInfernal.py. It reads the archive from Downloads, imports the embedded texture, mesh and 17 clips, locks the run root, and creates BP_InfernalLord only if missing. Existing assets are preserved. Assign that class to the GameMode InfernalClass for explicit cooking; the editor also looks it up by path.
+
+Lobby: approach the cylinder by spawn, E for Arena Marshal, 1 for Sevarog or 2 for Infernal Demon Lord. E cancels. Walk through the existing gate. Choice lasts through retries and lobby returns until the session ends. Tune MarshalOffset in the GameMode and Infernal settings on BP_InfernalLord.
+
+First-pass sequence: charge, rain, interruptible rage, Dance (jump, fast rain, wall, charge), exposed window, Chaos Rain, then Eruption. Successful rage accelerates attack casts and recovery by 1.4x, preserving lock, reaction and special phase timers. Each meteor can hit independently. The three smaller demons use Tab targeting. Each surviving imp sends a wall toward center. Eruption closes the arena after its ten-second cast and ignores shields and dodge. Geometry and pitched grunt audio are placeholders. Run MyBossRush.Infernal.Sequence in Unreal Automation.

@@ -379,6 +379,11 @@ void AAdventurerCharacter::UseActionSlot(int32 SlotIndex)
 {
 	if (AbilityComponent)
 	{
+		if (auto* Mode = GetWorld()->GetAuthGameMode<AMyBossRushGameMode>(); Mode && Mode->bSelectingBoss)
+		{
+			if (SlotIndex == 0 || SlotIndex == 1) Mode->ChooseBoss(SlotIndex == 1);
+			return;
+		}
 		AbilityComponent->UseAbilityInSlot(SlotIndex);
 	}
 }
@@ -423,6 +428,13 @@ void AAdventurerCharacter::ToggleAbilityTreeMenu()
 
 void AAdventurerCharacter::InteractNearby()
 {
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AMyBossRushGameMode>(); Mode && Mode->NearMarshal())
+	{
+		const bool bOpen = !Mode->bSelectingBoss;
+		CloseAllMenus();
+		Mode->bSelectingBoss = bOpen;
+		return;
+	}
 	AEncounterVendorActor* Vendor = FindNearbyVendor();
 	if (!Vendor) return;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -440,6 +452,7 @@ void AAdventurerCharacter::CloseAllMenus()
 	{
 		if (AEncounterHUD* HUD = Cast<AEncounterHUD>(PC->GetHUD()))
 		{
+			if (auto* Mode = GetWorld()->GetAuthGameMode<AMyBossRushGameMode>()) Mode->bSelectingBoss = false;
 			HUD->CloseAllMenus();
 		}
 	}

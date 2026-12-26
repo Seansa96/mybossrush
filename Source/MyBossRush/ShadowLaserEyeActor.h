@@ -62,6 +62,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Encounter|ShadowLaser")
 	bool IsPointInsideBeam(const FVector& WorldPosition) const;
+	static bool InsideLane(FVector BeamOrigin, FVector BeamDirection2D, float BeamLength, float BeamHalfWidth, FVector WorldPosition);
 
 	/** Returns the 4 ground-plane corner vertices (StartLeft, StartRight, EndRight, EndLeft) for HUD Blaze-line projection. */
 	void GetBeamGroundQuad(TArray<FVector>& OutCorners) const;

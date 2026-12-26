@@ -39,6 +39,7 @@ float UHealthComponent::ApplyDamageFrom(AActor* Source, float Amount)
 
 float UHealthComponent::ApplyDamage(float DamageAmount, bool bShieldPiercing, bool bCanTriggerDeath)
 {
+	DamageAmount *= IncomingDamageScale;
 	if (DamageAmount <= 0.0f)
 	{
 		return 0.0f;
