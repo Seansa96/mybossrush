@@ -243,9 +243,61 @@ void AInfernalLord::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+void AInfernalLord::ResetScheduleTimers()
+{
+	EncounterElapsed = 0.f;
+	NextChargeTime = FirstChargeDelay;
+	NextRageTime = FirstRageDelay;
+	NextRainTime = FirstRainDelay;
+	NextDanceTime = FirstDanceDelay;
+	NextChaosTime = FirstChaosDelay;
+	bEruptionStarted = false;
+}
+
+AInfernalLord::EMove AInfernalLord::PickNextScheduledAbility() const
+{
+	if (!bEruptionStarted && EncounterElapsed >= EruptionTriggerTime) return EMove::Eruption;
+	if (EncounterElapsed >= NextChaosTime) return EMove::Chaos;
+	if (EncounterElapsed >= NextDanceTime) return EMove::Dance;
+	if (EncounterElapsed >= NextRageTime) return EMove::Rage;
+	if (EncounterElapsed >= NextRainTime) return EMove::Rain;
+	if (EncounterElapsed >= NextChargeTime) return EMove::Track;
+	return EMove::Idle;
+}
+
+bool AInfernalLord::TryStartScheduledAbility()
+{
+	const EMove Chosen = PickNextScheduledAbility();
+	switch (Chosen)
+	{
+	case EMove::Eruption:
+		bEruptionStarted = true;
+		Enter(EMove::Eruption, EnrageTime);
+		return true;
+	case EMove::Chaos:
+		Enter(EMove::Chaos, ChaosTime);
+		return true;
+	case EMove::Dance:
+		Enter(EMove::Dance, LeapTime / SpeedFactor);
+		return true;
+	case EMove::Rage:
+		Enter(EMove::Rage, RageTime);
+		return true;
+	case EMove::Rain:
+		Enter(EMove::Rain, RainCast / SpeedFactor);
+		return true;
+	case EMove::Track:
+		Enter(EMove::Track, TrackTime / SpeedFactor);
+		return true;
+	default:
+		return false;
+	}
+}
+
 void AInfernalLord::SetEncounterActive(bool bActive)
 {
 	ClearHazards();
+	ResetScheduleTimers();
 	SpeedFactor = 1;
 	bCombo = false;
 	if (Health->IsDead())
@@ -257,7 +309,12 @@ void AInfernalLord::SetEncounterActive(bool bActive)
 	{
 		VoiceComponent->ResetVoiceState(true, false);
 		VoiceComponent->PlayVoiceCue(TEXT("Pull"), true);
-		Enter(EMove::Track, TrackTime);
+		// Start in Rest with 0 minimum recovery so the first scheduled ability fires right at its configured First*Delay (e.g. 5s).
+		Move = EMove::Rest;
+		Age = 0.f;
+		Duration = 0.f;
+		PlayClip(IdleAnimation, true);
+		TryStartScheduledAbility();
 	}
 	else
 	{
@@ -277,7 +334,8 @@ bool AInfernalLord::TryInterruptCast()
 {
 	if (!IsCurrentCastInterruptible()) return false;
 	VoiceComponent->PlayVoiceCue(TEXT("Interrupted"), true, 0.f);
-	RestBefore(EMove::Dance);
+	NextRageTime = EncounterElapsed + RageCooldown;
+	RestAfterAbility();
 	return true;
 }
 
@@ -398,10 +456,16 @@ void AInfernalLord::Enter(EMove NewMove, float Seconds)
 	}
 }
 
-void AInfernalLord::RestBefore(EMove Next)
+void AInfernalLord::RestAfterAbility()
 {
-	NextMove = Next;
-	Enter(EMove::Rest, Recovery / SpeedFactor);
+	// If the 2-minute Eruption enrage became ready during the cast, launch it immediately after finishing the cast.
+	if (!bEruptionStarted && EncounterElapsed >= EruptionTriggerTime)
+	{
+		bEruptionStarted = true;
+		Enter(EMove::Eruption, EnrageTime);
+		return;
+	}
+	Enter(EMove::Rest, FMath::Max(0.01f, Recovery / SpeedFactor));
 }
 
 void AInfernalLord::Advance()
@@ -412,14 +476,18 @@ void AInfernalLord::Advance()
 	case EMove::Locked: Enter(EMove::Charge, FVector::Dist2D(StartPoint, EndPoint)/ChargeSpeed); break;
 	case EMove::Charge:
 		SetActorEnableCollision(true);
-		if (bCombo) Enter(EMove::Exposed, ExposedTime);
-		else RestBefore(EMove::Rain);
+		if (bCombo)
+		{
+			Enter(EMove::Exposed, ExposedTime);
+		}
+		else
+		{
+			NextChargeTime = EncounterElapsed + ChargeCooldown;
+			RestAfterAbility();
+		}
 		break;
 	case EMove::Rest:
-		if (NextMove == EMove::Rain) Enter(NextMove, RainCast / SpeedFactor);
-		else if (NextMove == EMove::Rage) Enter(NextMove, RageTime);
-		else if (NextMove == EMove::Dance) Enter(NextMove, LeapTime / SpeedFactor);
-		else Enter(EMove::Eruption, EnrageTime);
+		TryStartScheduledAbility();
 		break;
 	case EMove::Rain: Enter(EMove::Falling, FallDelay); break;
 	case EMove::Falling:
@@ -434,12 +502,20 @@ void AInfernalLord::Advance()
 			}
 		}
 		Meteors.Reset();
-		if (bCombo) Enter(EMove::Wall, WallCast * ComboFactor / SpeedFactor);
-		else RestBefore(EMove::Rage);
+		if (bCombo)
+		{
+			Enter(EMove::Wall, WallCast * ComboFactor / SpeedFactor);
+		}
+		else
+		{
+			NextRainTime = EncounterElapsed + RainCooldown;
+			RestAfterAbility();
+		}
 		break;
 	case EMove::Rage:
 		SpeedFactor = HasteFactor;
-		RestBefore(EMove::Dance);
+		NextRageTime = EncounterElapsed + RageCooldown;
+		RestAfterAbility();
 		break;
 	case EMove::Dance: Enter(EMove::Rain, RainCast * ComboFactor / SpeedFactor); break;
 	case EMove::Wall:
@@ -448,7 +524,9 @@ void AInfernalLord::Advance()
 		break;
 	case EMove::Exposed:
 		Health->IncomingDamageScale = 1;
-		Enter(EMove::Chaos, ChaosTime);
+		bCombo = false;
+		NextDanceTime = EncounterElapsed + DanceCooldown;
+		RestAfterAbility();
 		break;
 	case EMove::Chaos:
 		for (auto Imp : Imps)
@@ -459,7 +537,8 @@ void AInfernalLord::Advance()
 		}
 		Imps.Reset();
 		if (auto* T = Victim->FindComponentByClass<UCombatTargetingComponent>()) T->SetTarget(this);
-		RestBefore(EMove::Eruption);
+		NextChaosTime = EncounterElapsed + ChaosCooldown;
+		RestAfterAbility();
 		break;
 	case EMove::Eruption:
 		Walls.Reset();
@@ -639,11 +718,28 @@ void AInfernalLord::Tick(float Delta)
 	if (Move == EMove::Idle || Health->IsDead()) return;
 	Age += Delta;
 	if (bImp || !Victim.IsValid()) return;
+	EncounterElapsed += Delta;
 	if (StunLeft > 0 && (StunLeft -= Delta) <= 0) SetStunned(false);
 	const float T = GetCurrentCastProgress();
 	Used = 0;
 	UsedFireEmitters = 0;
 	UpdateWalls(Delta);
+	if (Move == EMove::Rest)
+	{
+		// Face the player while breathing between abilities.
+		const FVector ToVictim = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (!ToVictim.IsNearlyZero())
+		{
+			SetActorRotation(ToVictim.Rotation());
+		}
+		// Immediately trigger 2-minute Eruption if idling when enrage arrives.
+		if (!bEruptionStarted && EncounterElapsed >= EruptionTriggerTime)
+		{
+			bEruptionStarted = true;
+			Enter(EMove::Eruption, EnrageTime);
+			return;
+		}
+	}
 	if (Move == EMove::Track) Aim();
 	if (Move == EMove::Locked || Move == EMove::Track)
 	{

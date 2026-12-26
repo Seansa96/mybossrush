@@ -48,8 +48,38 @@ public:
 	float RageTime = 3.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="1", UIMin="1", ClampMax="3", UIMax="3"))
 	float HasteFactor = 1.4f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="10", UIMax="10"))
+	/** Minimum breathing room (seconds) after an ability finishes before starting the next scheduled ability (scaled down by HasteFactor if Rage completes). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="10.0", UIMax="10.0"))
 	float Recovery = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="60.0", UIMax="30.0"))
+	float FirstChargeDelay = 5.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="1.0", UIMin="1.0", ClampMax="60.0", UIMax="30.0"))
+	float ChargeCooldown = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="60.0", UIMax="30.0"))
+	float FirstRageDelay = 10.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="1.0", UIMin="1.0", ClampMax="60.0", UIMax="30.0"))
+	float RageCooldown = 15.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="60.0", UIMax="30.0"))
+	float FirstRainDelay = 15.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="1.0", UIMin="1.0", ClampMax="60.0", UIMax="30.0"))
+	float RainCooldown = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="120.0", UIMax="60.0"))
+	float FirstDanceDelay = 20.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="5.0", UIMin="5.0", ClampMax="120.0", UIMax="60.0"))
+	float DanceCooldown = 30.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="0.0", UIMin="0.0", ClampMax="120.0", UIMax="90.0"))
+	float FirstChaosDelay = 45.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="5.0", UIMin="5.0", ClampMax="120.0", UIMax="60.0"))
+	float ChaosCooldown = 30.f;
+
+	/** Encounter elapsed time (seconds) when Eruption enrage becomes ready (casts immediately after any in-progress ability finishes). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal|Schedule", meta=(ClampMin="10.0", UIMin="30.0", ClampMax="300.0", UIMax="240.0"))
+	float EruptionTriggerTime = 120.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="4", UIMax="4"))
 	float LeapTime = 1.4f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Infernal", meta=(ClampMin="0.01", UIMin="0.01", ClampMax="1", UIMax="1"))
@@ -126,8 +156,10 @@ private:
 	friend class FInfernalEncounterTest;
 	enum class EMove : uint8 { Idle, Track, Locked, Charge, Rest, Rain, Falling, Rage, Dance, Wall, Exposed, Chaos, Eruption, Collapse };
 	EMove Move = EMove::Idle;
-	EMove NextMove = EMove::Idle;
 	float Age = 0, Duration = 1, SpeedFactor = 1, StunLeft = 0;
+	float EncounterElapsed = 0;
+	float NextChargeTime = 5.f, NextRageTime = 10.f, NextRainTime = 15.f, NextDanceTime = 20.f, NextChaosTime = 45.f;
+	bool bEruptionStarted = false;
 	bool bCombo = false, bHit = false, bImp = false;
 	FVector StartPoint, EndPoint;
 	TWeakObjectPtr<APawn> Victim;
@@ -159,7 +191,10 @@ private:
 	void PlayClip(UAnimSequence* Clip, bool bLoop = false);
 	void Enter(EMove NewMove, float Seconds);
 	void Advance();
-	void RestBefore(EMove Next);
+	void RestAfterAbility();
+	void ResetScheduleTimers();
+	EMove PickNextScheduledAbility() const;
+	bool TryStartScheduledAbility();
 	void Aim();
 	void Summon();
 	UFUNCTION() void ImpDied(UHealthComponent* Dead);
