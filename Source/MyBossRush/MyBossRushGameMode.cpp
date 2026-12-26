@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MyBossRushGameMode.h"
+#include "EncounterMusicComponent.h"
 #include "AdventurerCharacter.h"
 #include "TestEncounterBoss.h"
 #include "EncounterArenaGate.h"
@@ -24,6 +25,8 @@
 AMyBossRushGameMode::AMyBossRushGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	MusicComponent=CreateDefaultSubobject<UEncounterMusicComponent>(TEXT("MusicComponent"));
+	MusicDefinition=FSoftObjectPath(TEXT("/Game/Audio/Music/DA_EncounterMusic.DA_EncounterMusic"));
 	DefaultPawnClass = AAdventurerCharacter::StaticClass();
 	HUDClass = AEncounterHUD::StaticClass();
 	BossClass = ATestEncounterBoss::StaticClass();

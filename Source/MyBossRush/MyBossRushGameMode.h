@@ -10,6 +10,8 @@ class AAdventurerCharacter;
 class AEncounterArenaGate;
 class ATestEncounterBoss;
 class UGearItemDefinition;
+class UEncounterMusicComponent;
+class UEncounterMusicDefinition;
 
 UENUM(BlueprintType)
 enum class EEncounterPhase : uint8
@@ -28,6 +30,8 @@ class MYBOSSRUSH_API AMyBossRushGameMode : public AGameModeBase
 
 public:
 	AMyBossRushGameMode();
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Music") TObjectPtr<UEncounterMusicComponent> MusicComponent;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Music") TSoftObjectPtr<UEncounterMusicDefinition> MusicDefinition;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
